@@ -89,11 +89,47 @@ DARK = {
 }
 
 THEMES = {"light": LIGHT, "dark": DARK}
-THEME_NAMES = {"light": "Claro", "dark": "Oscuro"}
+THEME_NAMES = {"system": "Sistema", "light": "Claro", "dark": "Oscuro"}
+THEME_CHOICES = ("system", "light", "dark")
 
 # Paleta activa: la leen paginas/widgets via theme.COLORS[...].
 COLORS = dict(LIGHT)
-_active = "light"
+_active = "light"          # tema resuelto: "light" o "dark"
+_choice = "system"         # preferencia: "system", "light" o "dark"
+
+
+def system_theme_name() -> str:
+    """Tema que pide el sistema operativo.
+
+    En Windows se lee ``AppsUseLightTheme`` (0 = oscuro); si no se puede
+    leer se usa el esquema de Qt y, como ultimo recurso, el tema claro.
+    """
+    try:
+        import winreg  # type: ignore[import-not-found]
+        path = (r"Software\Microsoft\Windows\CurrentVersion\Themes"
+                r"\Personalize")
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            value, _kind = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        return "light" if int(value) else "dark"
+    except Exception:
+        pass
+    try:
+        hints = QApplication.instance().styleHints()
+        scheme = hints.colorScheme()
+        if scheme == Qt.ColorScheme.Dark:
+            return "dark"
+        if scheme == Qt.ColorScheme.Light:
+            return "light"
+    except Exception:
+        pass
+    return "light"
+
+
+def resolve_theme(name: str) -> str:
+    """Convierte una preferencia (incluido "system") en "light"/"dark"."""
+    if name == "system":
+        return system_theme_name()
+    return name if name in THEMES else "light"
 
 
 def _ui_assets_dir() -> Path:
@@ -978,9 +1014,9 @@ QPlainTextEdit#console, QTextEdit#console {
     border-radius: 8px;
     color: $CONSOLE_TEXT;
     font-family: "Cascadia Mono", "Consolas", monospace;
-    font-size: 8pt;
+    font-size: 7pt;
     selection-background-color: $CONSOLE_SEL;
-    padding: 8px;
+    padding: 5px;
 }
 QPlainTextEdit#console:hover, QTextEdit#console:hover {
     border-color: $BORDER;
@@ -1015,6 +1051,11 @@ QScrollBar::handle:vertical {
     min-height: 30px;
     border: 2px solid transparent;
     background-clip: padding;
+}
+/* Sin desplazamiento no se pinta el tirador (el hueco sigue reservado
+   para que todas las paginas alineen igual). */
+QScrollBar::handle:vertical:disabled {
+    background: transparent;
 }
 QScrollBar::handle:vertical:hover {
     background: $TEXT_FAINT;
@@ -1277,10 +1318,15 @@ def build_stylesheet(theme_name: str = "light") -> str:
         CHEVRON_UP=assets["chevron_up"], CHECK=assets["check"]))
 
 
-def apply_theme(app: QApplication, theme_name: str = "light") -> None:
-    """Aplica el tema indicado ('light' u 'dark') a toda la aplicacion."""
-    global COLORS, _active
-    theme_name = theme_name if theme_name in THEMES else "light"
+def apply_theme(app: QApplication, theme_name: str = "system") -> None:
+    """Aplica el tema indicado ('system', 'light' u 'dark').
+
+    "system" sigue la preferencia de Windows, asi que en un equipo con
+    modo oscuro la app arranca oscura en vez de en blanco.
+    """
+    global COLORS, _active, _choice
+    _choice = theme_name if theme_name in THEME_CHOICES else "system"
+    theme_name = resolve_theme(_choice)
     _active = theme_name
     palette = THEMES[theme_name]
     COLORS = dict(palette)
@@ -1294,4 +1340,10 @@ def apply_theme(app: QApplication, theme_name: str = "light") -> None:
 
 
 def current_theme_name() -> str:
+    """Tema resuelto que se esta mostrando: "light" o "dark"."""
     return _active
+
+
+def current_theme_choice() -> str:
+    """Preferencia elegida: "system", "light" o "dark"."""
+    return _choice

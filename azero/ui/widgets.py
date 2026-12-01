@@ -12,7 +12,7 @@ from PyQt6.QtGui import (QColor, QDesktopServices, QFont,
 from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                              QScrollArea, QSlider, QSizePolicy, QTableWidget,
-                             QTableWidgetItem, QToolButton, QTreeWidget,
+                             QTableWidgetItem, QTreeWidget,
                              QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..manifest import (load_version_profile, parse_version_key,
@@ -57,6 +57,10 @@ def make_button(text: str, kind: str = "", tooltip: str = "",
         button.setAccessibleDescription(tooltip)
     if on_click is not None:
         button.clicked.connect(lambda _checked=False: on_click())
+    # Nunca recortar la etiqueta: se reserva el ancho real del texto con el
+    # relleno del tema, en lugar de dejar que el layout lo corte con "…".
+    button.setMinimumWidth(
+        button.fontMetrics().horizontalAdvance(text) + 30)
     return button
 
 
@@ -240,6 +244,11 @@ class ScrollPage(QWidget):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # La barra vertical se reserva SIEMPRE: si aparece solo en algunas
+        # paginas, el contenido centrado se desplaza 5 px al cambiar de
+        # pestana y las tarjetas dejan de alinear entre si.
+        self.scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self.scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter
                                  | Qt.AlignmentFlag.AlignTop)
 
@@ -247,8 +256,12 @@ class ScrollPage(QWidget):
         self.content.setObjectName("page")
         self.content.setMaximumWidth(theme.CONTENT_MAX_WIDTH)
         self.body = QVBoxLayout(self.content)
-        self.body.setContentsMargins(theme.PAGE_MARGIN, theme.PAGE_MARGIN,
-                                     theme.PAGE_MARGIN, theme.PAGE_MARGIN)
+        # El hueco de la barra vertical se reserva a la derecha: se compensa
+        # en los margenes para que el contenido quede centrado de verdad.
+        gap = max(0, self.scroll.verticalScrollBar().sizeHint().width()) // 2
+        self.body.setContentsMargins(theme.PAGE_MARGIN + gap, theme.PAGE_MARGIN,
+                                     max(8, theme.PAGE_MARGIN - gap),
+                                     theme.PAGE_MARGIN)
         self.body.setSpacing(theme.PAGE_SPACING)
         self.scroll.setWidget(self.content)
         outer.addWidget(self.scroll)

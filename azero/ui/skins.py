@@ -193,7 +193,10 @@ class SkinPreview(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 - API de Qt
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        # Nada de suavizado de texturas: una skin es arte de pixel y suave
+        # la deja borrosa. Cada texel se pinta nitido (nearest neighbour).
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,
+                              False)
 
         # Halo suave detrás del personaje: da profundidad sin recargar.
         glow = QRadialGradient(
@@ -218,13 +221,20 @@ class SkinPreview(QWidget):
         span = QRectF(left, top, max(right - left, 1.0),
                       max(bottom - top, 1.0))
 
-        area = QRectF(self.rect()).adjusted(20, 16, -20, -22)
+        area = QRectF(self.rect()).adjusted(14, 12, -14, -14)
         if area.width() < 10 or area.height() < 10:
             painter.end()
             return
         scale = min(area.width() / span.width(),
                     area.height() / span.height())
-        painter.translate(area.center())
+        # Escala alineada a la rejilla fisica del monitor: todos los texeles
+        # miden lo mismo y el personaje no "vibra" ni se ve irregular.
+        ratio = self.devicePixelRatioF() or 1.0
+        if scale * ratio >= 1.0:
+            scale = round(scale * ratio) / ratio
+        center = area.center()
+        painter.translate(round(center.x() * ratio) / ratio,
+                          round(center.y() * ratio) / ratio)
         painter.scale(scale, scale)
         painter.translate(-span.center())
 
@@ -270,6 +280,8 @@ class SkinPreview(QWidget):
             return
         painter.save()
         painter.setTransform(transform, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,
+                              False)
         painter.drawImage(QRectF(sx, sy, sw, sh), self._image,
                           QRectF(sx, sy, sw, sh))
         painter.restore()

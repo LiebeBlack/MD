@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 
 from PyQt6.QtCore import Qt, QThread, QTimer, QUrl, QSize, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices
-from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
-                             QDialog, QFileDialog, QFormLayout, QFrame,
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox,
+                             QDialog, QFileDialog, QFormLayout,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                              QListWidget, QListWidgetItem, QMessageBox,
                              QProgressBar, QPushButton, QSizePolicy,
@@ -33,8 +33,8 @@ from ..auth import offline_uuid, validate_username
 from ..constants import (DOCS_URL, ISSUES_URL, LATEST_RELEASE_API,
                          MEMORY_STEP_MB, MIN_MEMORY_MB, RELEASES_URL,
                          REPO_URL, SPONSORS_URL, USER_AGENT)
-from ..manifest import (load_version_profile, local_profiles,
-                        parse_version_key, version_family_label)
+from ..manifest import (load_version_profile, parse_version_key,
+                        version_family_label)
 from ..util import human_size
 from ..workers import (ForgeInstallWorker, LoaderInstallWorker,
                        MSLoginWorker)
@@ -108,6 +108,17 @@ class PlayPage(ScrollPage):
 
         left_layout.addWidget(self._account_card())
         left_layout.addWidget(self._version_card())
+        left_layout.addStretch(1)
+        # Con la tipografia ampliada, el panel izquierdo necesita algo mas
+        # de aire (antes 2:3 dejaba el UUID y el slider muy apretados).
+        columns.addWidget(left, 3)
+
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(theme.CARD_SPACING)
+        right_layout.addWidget(self._quick_card(), 1)
+        columns.addWidget(right, 4)
 
         self.play_button = make_button("JUGAR", "primary")
         self.play_button.setObjectName("playButton")
@@ -117,14 +128,6 @@ class PlayPage(ScrollPage):
         self.play_button.setAccessibleDescription(
             "Inicia Minecraft con el perfil y la versión seleccionados")
         self.play_button.clicked.connect(self.shell._on_play_clicked)
-        left_layout.addWidget(self.play_button)
-        # La memoria vive con el perfil y la version: el panel izquierdo
-        # queda lleno y la consola no se come media pantalla.
-        left_layout.addWidget(self._quick_card())
-        left_layout.addStretch(1)
-        # Con la tipografia ampliada, el panel izquierdo necesita algo mas
-        # de aire (antes 2:3 dejaba el UUID y el slider muy apretados).
-        columns.addWidget(left, 3)
 
         console_card = Card()
         console_head = QHBoxLayout()
@@ -146,9 +149,9 @@ class PlayPage(ScrollPage):
         console_card.body.addLayout(console_head)
 
         self.console = ConsoleView()
-        # Registro compacto y a todo el ancho: ~2/5 del alto de la pagina, el
-        # resto queda para el perfil, la version y la memoria.
-        self.console.setMinimumHeight(150)
+        # Registro compacto y a todo el ancho: la mitad de alto que antes y
+        # con texto mas denso, para que quepan mas lineas utiles.
+        self.console.setMinimumHeight(120)
         console_card.body.addWidget(self.console, 1)
 
         progress_row = QHBoxLayout()
@@ -159,7 +162,7 @@ class PlayPage(ScrollPage):
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(8)
         self.percent_label = faint_label("")
-        self.percent_label.setFixedWidth(42)
+        self.percent_label.setFixedWidth(54)
         self.set_progress_visible(False)
         self.percent_label.setAlignment(Qt.AlignmentFlag.AlignRight
                                         | Qt.AlignmentFlag.AlignVCenter)
@@ -179,13 +182,11 @@ class PlayPage(ScrollPage):
         self.launch_notice.setVisible(False)
         console_card.body.addWidget(self.launch_notice)
 
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(theme.CARD_SPACING)
-        right_layout.addWidget(console_card, 1)
-        columns.addWidget(right, 4)
-        self.body.addLayout(columns, 1)
+        # Las tarjetas ocupan su alto natural y el registro se lleva el
+        # resto; JUGAR cierra la pagina a todo el ancho.
+        self.body.addLayout(columns)
+        self.body.addWidget(console_card, 1)
+        self.body.addWidget(self.play_button)
 
     def _copy_console(self) -> None:
         """Copia el contenido completo del registro al portapapeles."""
@@ -396,6 +397,9 @@ class PlayPage(ScrollPage):
             presets.addWidget(button)
         presets.addStretch(1)
         card.body.addLayout(presets)
+        card.body.addWidget(faint_label(
+            f"Tope {_gb_text(ram_max)} · {_gb_text(hardware.ram_mb())} "
+            "instalados en este equipo"))
 
         card.body.addWidget(faint_label("Servidor"))
         self.server_edit = QLineEdit(self.shell.settings.server)
@@ -407,6 +411,9 @@ class PlayPage(ScrollPage):
         self.server_edit.editingFinished.connect(
             self.shell._on_server_changed)
         card.body.addWidget(self.server_edit)
+        # La tarjeta se estira para igualar la columna: el hueco queda
+        # dentro y la casilla se ancla al pie.
+        card.body.addStretch(1)
 
         self.auto_close_check = QCheckBox(
             "Cerrar al iniciar el juego")
@@ -1367,12 +1374,61 @@ class SettingsPage(ScrollPage):
         header.add_action(self.header_save)
         self.body.addWidget(header)
 
+        self.body.addWidget(self._appearance_card())
         self.body.addWidget(self._java_card())
         self.body.addWidget(self._performance_card())
         self.body.addWidget(self._mods_card())
         self.body.addWidget(self._data_card())
 
         self.body.addStretch(1)
+
+    # ----------------------------------------------------------- apariencia
+    def _appearance_card(self) -> Card:
+        card = Card()
+        head = QHBoxLayout()
+        head.addWidget(section_label("Apariencia"))
+        head.addStretch(1)
+        self.theme_pill = Pill("SISTEMA", dim=True)
+        head.addWidget(self.theme_pill)
+        card.body.addLayout(head)
+        card.body.addWidget(muted_label(
+            "«Sistema» sigue el modo claro u oscuro de Windows, así el "
+            "launcher no arranca en blanco con el escritorio en oscuro."))
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.theme_buttons: dict[str, QPushButton] = {}
+        for choice in theme.THEME_CHOICES:
+            label = theme.THEME_NAMES[choice]
+            button = make_button(
+                label, "segment", f"Usar el tema {label.lower()}",
+                lambda value=choice: self._set_theme(value))
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            row.addWidget(button)
+            self.theme_buttons[choice] = button
+        row.addStretch(1)
+        card.body.addLayout(row)
+        self.sync_theme(self.shell.settings.ui_theme)
+        return card
+
+    def _set_theme(self, choice: str) -> None:
+        self.shell._apply_ui_theme(choice)
+        self.sync_theme(choice)
+
+    def sync_theme(self, choice: str) -> None:
+        """Marca el tema activo (lo llama MainWindow al cambiarlo)."""
+        button = getattr(self, "theme_buttons", {}).get(choice)
+        if button is not None and not button.isChecked():
+            button.setChecked(True)
+        pill = getattr(self, "theme_pill", None)
+        if pill is None:
+            return
+        label = theme.THEME_NAMES.get(choice, "Sistema").upper()
+        if choice == "system":
+            label += (" · OSCURO" if theme.current_theme_name() == "dark"
+                      else " · CLARO")
+        pill.setText(label)
 
     # ---------------------------------------------------------------- java
     def _java_card(self) -> Card:

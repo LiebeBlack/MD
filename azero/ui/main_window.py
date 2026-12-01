@@ -171,6 +171,7 @@ class MainWindow(QMainWindow):
         page_down.activated.connect(lambda: self._cycle_tabs(1))
         page_up = QShortcut(QKeySequence("Ctrl+PageUp"), self)
         page_up.activated.connect(lambda: self._cycle_tabs(-1))
+        self._watch_system_theme()
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
@@ -285,8 +286,12 @@ class MainWindow(QMainWindow):
             if page is None:
                 continue
             _, kind = self._page_specs[page]
-            color = (theme.COLORS["ACCENT"] if index == current
-                     else theme.COLORS["TEXT_DIM"])
+            # En oscuro el acento se aclara para que la pestana activa
+            # siga teniendo contraste sobre el fondo del pill.
+            active = (theme.COLORS["ACCENT"]
+                      if theme.current_theme_name() == "light"
+                      else theme.COLORS["ACCENT_HI"])
+            color = active if index == current else theme.COLORS["TEXT_DIM"]
             self.tabs.setTabIcon(index, self._nav_icon(kind, color))
 
     def _on_tab_changed(self, index: int) -> None:
@@ -315,21 +320,50 @@ class MainWindow(QMainWindow):
         )
 
     def _refresh_theme_button(self) -> None:
-        dark = theme.current_theme_name() == "dark"
-        self.theme_button.setText("☀" if dark else "☾")
-        self.theme_button.setToolTip(
-            "Cambiar al tema claro" if dark else "Cambiar al tema oscuro")
-        self.theme_button.setAccessibleName(
-            "Cambiar al tema claro" if dark else "Cambiar al tema oscuro")
+        choice = theme.current_theme_choice()
+        icons = {"system": "◐", "light": "☾", "dark": "☀"}
+        self.theme_button.setText(icons.get(choice, "◐"))
+        label = theme.THEME_NAMES.get(choice, "Sistema")
+        tip = f"Tema: {label}"
+        if choice == "system":
+            tip += (" (oscuro)" if theme.current_theme_name() == "dark"
+                    else " (claro)")
+        tip += " · clic para cambiar"
+        self.theme_button.setToolTip(tip)
+        self.theme_button.setAccessibleName(tip)
 
     def _toggle_theme(self) -> None:
-        name = ("light" if theme.current_theme_name() == "dark"
-                else "dark")
-        self._apply_ui_theme(name)
+        """Ciclo Sistema → Claro → Oscuro → Sistema."""
+        order = theme.THEME_CHOICES
+        current = theme.current_theme_choice()
+        try:
+            nxt = order[(order.index(current) + 1) % len(order)]
+        except ValueError:
+            nxt = "system"
+        self._apply_ui_theme(nxt)
+
+    def _watch_system_theme(self) -> None:
+        """Sigue en vivo el cambio claro/oscuro de Windows."""
+        app = QApplication.instance()
+        hints = app.styleHints() if app is not None else None
+        signal = getattr(hints, "colorSchemeChanged", None)
+        if signal is None:
+            return
+        try:
+            signal.connect(self._on_system_color_scheme)
+        except (TypeError, RuntimeError):
+            pass
+
+    def _on_system_color_scheme(self, *_args) -> None:
+        if self.settings.ui_theme != "system":
+            return
+        if theme.resolve_theme("system") == theme.current_theme_name():
+            return
+        self._apply_ui_theme("system")
 
     def _apply_ui_theme(self, name: str) -> None:
         """Cambia el tema de toda la interfaz y guarda la preferencia."""
-        name = name if name in theme.THEMES else "light"
+        name = name if name in theme.THEME_CHOICES else "system"
         self.settings.ui_theme = name
         try:
             self.settings.save()
@@ -338,9 +372,11 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             theme.apply_theme(app, name)
-        _apply_titlebar_theme(self, name == "dark")
+        _apply_titlebar_theme(self, theme.current_theme_name() == "dark")
         self._refresh_brand()
         self._refresh_theme_button()
+        if hasattr(self, "settings_page"):
+            self.settings_page.sync_theme(name)
         # Las vistas que fijan QColor en tiempo de construccion (arbol de
         # versiones, fechas) deben reconstruirse con la nueva paleta.
         picker = getattr(getattr(self, "play_page", None),

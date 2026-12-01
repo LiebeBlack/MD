@@ -69,8 +69,8 @@ class Settings:
     hw_defaults_applied: bool = False
     # Geometria de la ventana (base64 de saveGeometry) para restaurarla.
     win_geometry: str = ""
-    # Tema de la interfaz: "light" (Office claro) u "dark" (Office oscuro).
-    ui_theme: str = "light"
+    # Tema de la interfaz: "system" (sigue a Windows), "light" u "dark".
+    ui_theme: str = "system"
     # Raices .minecraft adicionales detectadas por el escaner (una por
     # linea). Sus perfiles de version se reconocen junto a los oficiales.
     extra_mc_dirs: str = ""
@@ -89,8 +89,8 @@ class Settings:
         data = {key: value for key, value in raw.items() if key in valid}
         data = _sanitize(data)
         settings = cls(**data)
-        if settings.ui_theme not in ("light", "dark"):
-            settings.ui_theme = "light"
+        if settings.ui_theme not in ("system", "light", "dark"):
+            settings.ui_theme = "system"
         # Un settings.json editado a mano no debe poder pedir una heap
         # imposible: la JVM abortaria con -Xmx fuera de rango.
         settings.memory_mb = min(
