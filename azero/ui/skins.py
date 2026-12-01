@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (QColorDialog, QComboBox, QFileDialog,
 from .. import paths, skins
 from ..workers import SkinWorker
 from . import theme
-from .widgets import (Card, Divider, PageHeader, Pill, ScrollPage,
+from .widgets import (Card, PageHeader, Pill, ScrollPage,
                       faint_label, list_row, make_button, muted_label,
                       repolish, section_label)
 
@@ -536,17 +536,21 @@ class SkinsPage(ScrollPage):
 
         columns = QHBoxLayout()
         columns.setSpacing(theme.COLUMN_GAP)
-        columns.addWidget(self._preview_card(), 4,
-                          Qt.AlignmentFlag.AlignTop)
+        left = QVBoxLayout()
+        left.setSpacing(theme.CARD_SPACING)
+        left.addWidget(self._preview_card())
+        # La biblioteca rellena el hueco bajo la vista previa (antes la
+        # columna izquierda acababa a media altura y sobraba espacio).
+        left.addWidget(self._library_card(), 1)
+        columns.addLayout(left, 5)
+
         right = QVBoxLayout()
-        right.setSpacing(theme.COLUMN_GAP)
+        right.setSpacing(theme.CARD_SPACING)
         right.addWidget(self._editor_card())
         right.addWidget(self._apply_card())
         right.addWidget(self._offline_card())
-        right.addStretch(1)
-        columns.addLayout(right, 5)
+        columns.addLayout(right, 6)
         self.body.addLayout(columns)
-        self.body.addStretch(1)
 
     def _preview_card(self) -> Card:
         card = Card()
@@ -654,10 +658,10 @@ class SkinsPage(ScrollPage):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(make_button(
-            "Importar PNG…", "ghost", "Cargar una skin desde el equipo",
+            "Importar PNG…", "accent", "Cargar una skin desde el equipo",
             self._import))
         row.addWidget(make_button(
-            "Guardar copia", "ghost", "Guardar en la biblioteca local",
+            "Guardar copia", "accent", "Guardar en la biblioteca local",
             self._save_copy))
         self.apply_button = make_button(
             "Aplicar a mi cuenta", "primary",
@@ -671,20 +675,31 @@ class SkinsPage(ScrollPage):
 
         self.status_label = faint_label("")
         card.body.addWidget(self.status_label)
+        return card
 
-        card.body.addWidget(Divider())
-        card.body.addWidget(section_label("Biblioteca"))
+    def _library_card(self) -> Card:
+        card = Card()
+        head = QHBoxLayout()
+        head.addWidget(section_label("Biblioteca"))
+        head.addStretch(1)
+        self.library_pill = Pill("0 SKINS", dim=True)
+        head.addWidget(self.library_pill)
+        card.body.addLayout(head)
+        card.body.addWidget(muted_label(
+            "Clic en una skin para editarla · «Al juego» la activa sin "
+            "cuenta y sin conexión."))
+
         self.library = QListWidget()
-        self.library.setMinimumHeight(96)
-        self.library.setMaximumHeight(150)
+        self.library.setMinimumHeight(110)
         self.library.setToolTip(
             "Clic en una fila para editarla; «Al juego» la activa sin cuenta")
         self.library.itemClicked.connect(self._on_library_clicked)
         card.body.addWidget(self.library)
+
         self.library_empty = QLabel("Todavía no hay skins guardadas.")
         self.library_empty.setObjectName("emptyState")
         self.library_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.library_empty.setMinimumHeight(96)
+        self.library_empty.setMinimumHeight(110)
         self.library_empty.setVisible(False)
         card.body.addWidget(self.library_empty)
         return card
@@ -934,6 +949,9 @@ class SkinsPage(ScrollPage):
         self.library.clear()
         self.library.setVisible(bool(entries))
         self.library_empty.setVisible(not entries)
+        if hasattr(self, "library_pill"):
+            self.library_pill.setText(
+                "1 SKIN" if len(entries) == 1 else f"{len(entries)} SKINS")
         current = (self.shell.settings.skin_path or "")
         for path in entries:
             row, layout = list_row()

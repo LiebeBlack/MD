@@ -157,9 +157,12 @@ def nav_icon(kind: str, color: str, size: int = 32) -> QIcon:
         painter.setBrush(QColor(color))
         painter.drawPath(path)
     elif kind == "versions":
-        painter.drawRoundedRect(QRectF(8, 10, 16, 14), 2.5, 2.5)
-        painter.drawLine(QPointF(9, 14), QPointF(23, 14))
-        painter.drawLine(QPointF(13, 7), QPointF(19, 7))
+        # Lista de versiones: tres filas con su vineta, no una caja.
+        for y in (10.0, 16.0, 22.0):
+            painter.setBrush(QColor(color))
+            painter.drawEllipse(QPointF(8.5, y), 1.5, 1.5)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawLine(QPointF(13.5, y), QPointF(25, y))
     elif kind == "account":
         painter.drawEllipse(QRectF(11, 6, 10, 10))
         path = QPainterPath()
@@ -167,12 +170,19 @@ def nav_icon(kind: str, color: str, size: int = 32) -> QIcon:
         path.cubicTo(7.5, 19, 24.5, 19, 25, 26)
         painter.drawPath(path)
     elif kind == "skins":
-        painter.drawEllipse(QRectF(12, 5, 8, 8))
+        # Camiseta: se distingue de "Cuenta" (que ya es una persona).
         path = QPainterPath()
-        path.moveTo(9, 27)
-        path.lineTo(9, 21)
-        path.cubicTo(9, 16, 23, 16, 23, 21)
-        path.lineTo(23, 27)
+        path.moveTo(12.0, 7.0)
+        path.lineTo(20.0, 7.0)
+        path.lineTo(26.0, 12.0)
+        path.lineTo(22.5, 16.5)
+        path.lineTo(20.5, 14.5)
+        path.lineTo(20.5, 25.0)
+        path.lineTo(11.5, 25.0)
+        path.lineTo(11.5, 14.5)
+        path.lineTo(9.5, 16.5)
+        path.lineTo(6.0, 12.0)
+        path.closeSubpath()
         painter.drawPath(path)
     elif kind == "settings":
         for y, knob in ((10, 13), (16, 20), (22, 11)):
@@ -186,6 +196,35 @@ def nav_icon(kind: str, color: str, size: int = 32) -> QIcon:
         painter.drawEllipse(QPointF(16, 11), 1.3, 1.3)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawLine(QPointF(16, 15), QPointF(16, 23))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def disclosure_icon(expanded: bool, color: str | None = None) -> QIcon:
+    """Cheuron de lista (plegado/desplegado) dibujado a la resolucion real.
+
+    Se usa en las cabeceras de grupo de Versiones en lugar de los glifos
+    de texto ``▾``/``▸``, que quedaban desalineados con la linea base.
+    """
+    color = color or COLORS.get("TEXT_DIM", "#5b6472")
+    ratio = 2
+    size = 20
+    pixmap = QPixmap(size * ratio, size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(color), 2.0)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    if expanded:
+        points = [QPointF(5.5, 8.0), QPointF(10.0, 12.5),
+                  QPointF(14.5, 8.0)]
+    else:
+        points = [QPointF(8.0, 5.5), QPointF(12.5, 10.0),
+                  QPointF(8.0, 14.5)]
+    painter.drawPolyline(points)
     painter.end()
     return QIcon(pixmap)
 
@@ -500,9 +539,6 @@ QComboBox QAbstractItemView::item:selected {
 /* ---- selector de versiones agrupado ---- */
 QPushButton#versionPicker {
     background-color: $SURFACE;
-    background-image: url("$CHEVRON");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
     border: 1px solid $BORDER;
     border-radius: 6px;
     padding: 6px 34px 6px 12px;
@@ -538,13 +574,17 @@ QTreeWidget#versionTree {
     border: 1px solid transparent;
     border-radius: 6px;
     outline: none;
+    /* Sin bloque de seleccion en la zona de la rama/indentacion. */
+    show-decoration-selected: 0;
 }
 QTreeWidget#versionTree:focus {
     border-color: $ACCENT;
 }
 QTreeWidget#versionTree::item {
     padding: 6px 10px;
-    border-radius: 5px;
+    /* Sin radio: el resaltado de la rama y el de la fila se unen sin
+       dejar un escalon visible a la izquierda del texto. */
+    border-radius: 0;
     min-height: 22px;
 }
 QTreeWidget#versionTree::item:hover {
@@ -553,6 +593,16 @@ QTreeWidget#versionTree::item:hover {
 QTreeWidget#versionTree::item:selected {
     background-color: rgba($ACCENT_RGB, 0.12);
     color: $TEXT;
+}
+/* La zona de la flecha tambien se pintaba con el color de seleccion:
+   dejaba un bloque azul a la izquierda de la fila elegida. */
+QTreeWidget#versionTree::branch {
+    background: transparent;
+    border: none;
+}
+QTreeWidget#versionTree::branch:selected,
+QTreeWidget#versionTree::branch:hover {
+    background: transparent;
 }
 
 /* ---- botones ---- */
@@ -589,6 +639,7 @@ QPushButton#playButton {
     font-size: 11pt;
     font-weight: 700;
     letter-spacing: 0.6px;
+    min-height: 36px;
     padding: 10px 16px;
 }
 QPushButton#playButton:hover {

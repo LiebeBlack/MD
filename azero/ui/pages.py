@@ -47,14 +47,14 @@ from .widgets import (Avatar, Card, ConsoleView, Divider,
 
 
 def _gb_text(memory_mb: int) -> str:
-    value = memory_mb / 1024
-    text = f"{value:.1f}".rstrip("0").rstrip(".")
+    """GB con hasta dos decimales y sin ceros de sobra (4608 -> 4.5 GB)."""
+    text = f"{memory_mb / 1024:.2f}".rstrip("0").rstrip(".")
     return f"{text} GB"
 
 
 def _ram_text(memory_mb: int) -> str:
-    """Etiqueta precisa de RAM: MB exactos + equivalente en GB."""
-    return f"{memory_mb} MB · {_gb_text(memory_mb)}"
+    """RAM en GB una sola vez (los MB exactos van en el tooltip)."""
+    return _gb_text(memory_mb)
 
 
 def _fmt_time(ts: float | None) -> str:
@@ -111,14 +111,15 @@ class PlayPage(ScrollPage):
 
         self.play_button = make_button("JUGAR", "primary")
         self.play_button.setObjectName("playButton")
-        self.play_button.setMinimumHeight(46)
+        self.play_button.setMinimumHeight(54)
         self.play_button.setToolTip("Iniciar el juego (Ctrl+Enter)")
         self.play_button.setAccessibleName("Jugar")
         self.play_button.setAccessibleDescription(
             "Inicia Minecraft con el perfil y la versión seleccionados")
         self.play_button.clicked.connect(self.shell._on_play_clicked)
         left_layout.addWidget(self.play_button)
-
+        # La memoria vive con el perfil y la version: el panel izquierdo
+        # queda lleno y la consola no se come media pantalla.
         left_layout.addWidget(self._quick_card())
         left_layout.addStretch(1)
         # Con la tipografia ampliada, el panel izquierdo necesita algo mas
@@ -145,7 +146,9 @@ class PlayPage(ScrollPage):
         console_card.body.addLayout(console_head)
 
         self.console = ConsoleView()
-        self.console.setMinimumHeight(140)
+        # Registro compacto y a todo el ancho: ~2/5 del alto de la pagina, el
+        # resto queda para el perfil, la version y la memoria.
+        self.console.setMinimumHeight(150)
         console_card.body.addWidget(self.console, 1)
 
         progress_row = QHBoxLayout()
@@ -220,7 +223,7 @@ class PlayPage(ScrollPage):
         card.body.addWidget(section_label("Jugador"))
         row = QHBoxLayout()
         row.setSpacing(14)
-        self.avatar = Avatar(48)
+        self.avatar = Avatar(54)
         column = QVBoxLayout()
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(3)
@@ -342,6 +345,8 @@ class PlayPage(ScrollPage):
         head.addWidget(faint_label("Memoria RAM"))
         self.ram_value = QLabel(_ram_text(self.shell.settings.memory_mb))
         self.ram_value.setObjectName("valueLabel")
+        self.ram_value.setToolTip(
+            f"{self.shell.settings.memory_mb} MB asignados al juego")
         head.addWidget(self.ram_value)
         head.addStretch(1)
         head.addWidget(make_button(
@@ -516,7 +521,7 @@ class VersionsPage(ScrollPage):
         self.type_filter.addItem("Fabric", "Fabric")
         self.type_filter.addItem("NeoForge", "NeoForge")
         self.type_filter.addItem("OptiFine", "OptiFine")
-        self.type_filter.setFixedWidth(150)
+        self.type_filter.setFixedWidth(172)
         self.type_filter.setToolTip("Mostrar solo un tipo de perfil")
         self.type_filter.currentIndexChanged.connect(self._apply_filter)
         filters.addWidget(self.type_filter)
@@ -530,7 +535,7 @@ class VersionsPage(ScrollPage):
         self.installed_list.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.installed_list.setUniformRowHeights(False)
-        self.installed_list.setMinimumHeight(190)
+        self.installed_list.setMinimumHeight(120)
         self.installed_list.setMaximumHeight(420)
         self.installed_list.setExpandsOnDoubleClick(False)
         self.installed_list.setToolTip(
@@ -543,7 +548,7 @@ class VersionsPage(ScrollPage):
         self.filter_empty = QLabel("Sin resultados para este filtro.")
         self.filter_empty.setObjectName("emptyState")
         self.filter_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.filter_empty.setMinimumHeight(190)
+        self.filter_empty.setMinimumHeight(120)
         self.filter_empty.setVisible(False)
         installed_card.body.addWidget(self.filter_empty)
 
@@ -617,10 +622,15 @@ class VersionsPage(ScrollPage):
     def _refresh_stats(self, installed: list[dict]) -> None:
         total = sum(item["size"] for item in installed)
         self.stat_versions.set_value(str(len(installed)))
+        # Singular/plural real: "1 VERSIÓN", no "1 VERSIONES".
+        self.stat_versions.set_caption(
+            "Versión" if len(installed) == 1 else "Versiones")
         self.stat_size.set_value(human_size(total))
         sessions = database.list_sessions(limit=500)
         played = sum(1 for s in sessions if s.get("ended"))
         self.stat_sessions.set_value(str(played))
+        self.stat_sessions.set_caption(
+            "Partida" if played == 1 else "Partidas")
 
     def _scan_installed(self) -> list[dict]:
         entries = []
@@ -751,7 +761,7 @@ class VersionsPage(ScrollPage):
 
         for group in groups.values():
             group.setExpanded(True)
-            group.setText(0, self._group_label_text(group))
+            self._apply_group_header(group)
 
         if self.installed_list.topLevelItemCount() == 0:
             item = QTreeWidgetItem(
@@ -766,21 +776,25 @@ class VersionsPage(ScrollPage):
         self.extra_roots_label.setText(
             "Carpetas adicionales: " + " · ".join(extra) if extra else "")
 
+    def _apply_group_header(self, group: QTreeWidgetItem) -> None:
+        """Cabecera de grupo: texto con conteo + cheuron dibujado."""
+        group.setText(0, self._group_label_text(group))
+        group.setIcon(0, theme.disclosure_icon(group.isExpanded()))
+
     def _group_label_text(self, group: QTreeWidgetItem) -> str:
-        """Texto del grupo con conteo visible y cheurón de estado."""
+        """Texto del grupo con el conteo de versiones visibles."""
         label = str(group.data(0, Qt.ItemDataRole.UserRole) or "")
         total = group.childCount()
         visible = sum(1 for index in range(total)
                       if not group.child(index).isHidden())
-        prefix = "▾" if group.isExpanded() else "▸"
         if visible == total:
             unit = "versión" if total == 1 else "versiones"
-            return f"{prefix}  {label}  ·  {total} {unit}"
-        return f"{prefix}  {label}  ·  {visible} de {total}"
+            return f"{label}  ·  {total} {unit}"
+        return f"{label}  ·  {visible} de {total}"
 
     def _on_group_toggled(self, item: QTreeWidgetItem) -> None:
         if item.childCount():
-            item.setText(0, self._group_label_text(item))
+            self._apply_group_header(item)
         self._fit_installed_height()
 
     def _on_tree_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
@@ -815,7 +829,7 @@ class VersionsPage(ScrollPage):
                 child.setHidden(not match)
                 visible += 0 if child.isHidden() else 1
             group.setHidden(visible == 0)
-            group.setText(0, self._group_label_text(group))
+            self._apply_group_header(group)
             any_visible = any_visible or visible > 0
         filtered = bool(text) or kind != "all"
         no_results = (filtered and not any_visible
@@ -841,7 +855,7 @@ class VersionsPage(ScrollPage):
                 child = group.child(j)
                 if not child.isHidden():
                     height += tree.visualItemRect(child).height()
-        tree.setFixedHeight(min(420, max(190, height)))
+        tree.setFixedHeight(min(420, max(120, height)))
 
     def _refresh_downloads(self) -> None:
         table = self.downloads_table
@@ -1473,7 +1487,7 @@ class SettingsPage(ScrollPage):
         self.cores_spin.setValue(max(0, min(max_cores, settings.cpu_cores)))
         self.cores_spin.setToolTip(
             "Limita el juego a N núcleos lógicos (0 = usar todos).")
-        self.cores_spin.setFixedWidth(120)
+        self.cores_spin.setFixedWidth(140)
         form.addRow("Núcleos de CPU", self.cores_spin)
         card.body.addLayout(form)
 

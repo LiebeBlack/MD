@@ -1059,8 +1059,10 @@ class MainWindow(QMainWindow):
         if rounded != value:
             self.play_page.ram_slider.setValue(rounded)
             return
-        gb = f"{value / 1024:.1f}".rstrip("0").rstrip(".")
-        self.play_page.ram_value.setText(f"{value} MB · {gb} GB")
+        gb = f"{value / 1024:.2f}".rstrip("0").rstrip(".")
+        self.play_page.ram_value.setText(f"{gb} GB")
+        self.play_page.ram_value.setToolTip(
+            f"{value} MB asignados al juego")
         self.settings.memory_mb = value
 
     def _on_auto_close_changed(self, checked: bool) -> None:

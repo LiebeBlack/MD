@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 from typing import Callable
 
-from PyQt6.QtCore import QPoint, QRectF, Qt, QSize, QUrl, pyqtSignal
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QSize, QUrl, pyqtSignal
 from PyQt6.QtGui import (QColor, QDesktopServices, QFont,
-                         QLinearGradient, QPainter, QPainterPath, QPen)
+                         QLinearGradient, QPainter, QPainterPath, QPalette,
+                         QPen)
 from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                              QScrollArea, QSlider, QSizePolicy, QTableWidget,
@@ -140,6 +141,15 @@ class StatCard(QFrame):
     def set_value(self, text: str) -> None:
         self.value_label.setText(str(text))
         self.setAccessibleName(f"{self._caption}: {text}")
+
+    def set_caption(self, caption: str) -> None:
+        """Cambia la leyenda (para singular/plural del conteo)."""
+        if caption == self._caption:
+            return
+        self._caption = caption
+        self.caption_label.setText(caption.upper())
+        self.setToolTip(caption)
+        self.setAccessibleName(f"{caption}: {self.value_label.text()}")
 
 
 class InfoGrid(QWidget):
@@ -406,6 +416,14 @@ class _VersionPopup(QFrame):
         self.tree.setAccessibleName("Versiones disponibles")
         self.tree.setHeaderHidden(True)
         self.tree.setRootIsDecorated(True)
+        # El resaltado nativo tambien pintaba la zona de la flecha (un
+        # bloque azul pegado al texto). Con Highlight transparente solo
+        # queda el resaltado redondeado del QSS.
+        palette = self.tree.palette()
+        palette.setColor(QPalette.ColorRole.Highlight, QColor(0, 0, 0, 0))
+        palette.setColor(QPalette.ColorRole.HighlightedText,
+                         QColor(0, 0, 0, 0))
+        self.tree.setPalette(palette)
         self.tree.setUniformRowHeights(True)
         self.tree.setAnimated(False)
         self.tree.setIndentation(16)
@@ -667,13 +685,18 @@ class _VersionPopup(QFrame):
         self._mark_node(self.tree.invisibleRootItem())
 
     def _mark_node(self, parent: QTreeWidgetItem) -> None:
+        """Resalta la version elegida sin glifos que desplacen el texto.
+
+        Antes se anteponia ``●  `` y el texto de esa fila se movia respecto
+        al resto; ahora basta la negrita (la fila ya se resalta al abrir).
+        """
         for index in range(parent.childCount()):
             item = parent.child(index)
             vid = item.data(0, self._ROLE_ID)
             if vid:
                 plain = item.data(0, self._ROLE_PLAIN) or item.text(0)
                 chosen = bool(self._selected) and vid == self._selected
-                item.setText(0, f"●  {plain}" if chosen else str(plain))
+                item.setText(0, str(plain))
                 font = item.font(0)
                 font.setBold(chosen)
                 item.setFont(0, font)
@@ -851,6 +874,29 @@ class VersionPicker(QPushButton):
         self._popup.raise_()
         self._popup.activateWindow()
         self._popup.search.setFocus()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - API de Qt
+        """Boton con cheuron propio.
+
+        Qt ignora los desplazamientos de ``background-position`` en el QSS
+        (``right 12px center``), asi que el icono acababa dibujado sobre el
+        texto en la esquina superior izquierda. Se pinta a mano, centrado a
+        la derecha y con el color del tema.
+        """
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        key = "TEXT_DIM" if self.isEnabled() else "TEXT_FAINT"
+        pen = QPen(QColor(theme.COLORS[key]), 1.9)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        x = self.width() - 15.0
+        mid = self.height() / 2.0
+        painter.drawPolyline([QPointF(x - 5.0, mid - 2.6),
+                              QPointF(x, mid + 2.6),
+                              QPointF(x + 5.0, mid - 2.6)])
+        painter.end()
 
     def _refresh_text(self) -> None:
         label = self._selected or self._placeholder
