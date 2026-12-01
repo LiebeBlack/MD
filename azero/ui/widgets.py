@@ -381,7 +381,7 @@ class _VersionPopup(QFrame):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent, Qt.WindowType.Popup)
         self.setObjectName("versionPopup")
-        self.setFixedSize(430, 470)
+        self.setFixedSize(470, 470)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
@@ -831,7 +831,7 @@ class VersionPicker(QPushButton):
             area = screen.availableGeometry()
             # El popup nunca debe salirse del area visible y se ajusta al
             # contenido: con pocas versiones no deja un hueco vacio enorme.
-            width = min(430, area.width() - 16)
+            width = min(470, area.width() - 16)
             height = max(260, min(self._popup.fit_height(),
                                   min(470, area.height() - 16)))
             size = QSize(width, height)

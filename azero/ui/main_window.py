@@ -596,11 +596,6 @@ class MainWindow(QMainWindow):
         name, uuid_, kind, online = self._active_identity()
         if hasattr(self, "play_page"):
             self.play_page.refresh_account(name, uuid_, kind, online)
-            edit = self.play_page.name_edit
-            if edit.text().strip() != self.settings.username:
-                edit.blockSignals(True)
-                edit.setText(self.settings.username)
-                edit.blockSignals(False)
         if hasattr(self, "account_page"):
             other = self.account_page.off_name
             if other.text().strip() != self.settings.username:
@@ -631,14 +626,12 @@ class MainWindow(QMainWindow):
         page.ram_slider.setValue(self.settings.memory_mb)
         page.auto_close_check.setChecked(self.settings.auto_close)
         page.server_edit.setText(self.settings.server)
-        page.name_edit.setText(self.settings.username)
 
     def _save_settings(self) -> None:
         page = self.play_page
         self.settings.memory_mb = page.ram_slider.value()
         self.settings.auto_close = page.auto_close_check.isChecked()
         self.settings.server = page.server_edit.text().strip()
-        self.settings.username = page.name_edit.text().strip()
         self.settings.version = self._selected_version() or self.settings.version
         try:
             self.settings.save()
@@ -1097,10 +1090,12 @@ class MainWindow(QMainWindow):
         if screen is None:
             return 1180, 760
         available = screen.availableGeometry()
-        width = min(max(1000, int(available.width() * 0.88)),
-                    available.width())
-        height = min(max(640, int(available.height() * 0.90)),
-                     available.height())
+        # Aprovecha la pantalla: ~94% del ancho util (tope 1440) y ~95% del
+        # alto (tope 940), sin pasarse nunca del area disponible.
+        width = min(max(1080, int(available.width() * 0.94)),
+                    available.width(), 1440)
+        height = min(max(700, int(available.height() * 0.95)),
+                     available.height(), 940)
         return width, height
 
     def _screen_for_window(self):

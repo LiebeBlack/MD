@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from string import Template
 
@@ -17,12 +18,14 @@ from ..branding import brand_icon
 # Escala de la interfaz. Todas las paginas usan estos valores para que los
 # margenes, separaciones y anchos sean consistentes entre pantallas.
 # --------------------------------------------------------------------------
-PAGE_MARGIN = 18
-PAGE_SPACING = 12
-CARD_MARGIN = 14
-CARD_SPACING = 8
-COLUMN_GAP = 12
-CONTENT_MAX_WIDTH = 1120
+PAGE_MARGIN = 20
+PAGE_SPACING = 13
+CARD_MARGIN = 15
+CARD_SPACING = 9
+COLUMN_GAP = 13
+CONTENT_MAX_WIDTH = 1232
+# Escala global de tipografia (10% mas grande que el diseño base).
+FONT_SCALE = 1.1
 
 # Paletas Office 365 / Fluent. Cada tema define todos los tokens del QSS,
 # incluidos los colores "sueltos" (consola, foco de campos, gradientes).
@@ -1203,12 +1206,24 @@ QScrollArea > QWidget > QWidget {
 """)
 
 
+def _scale_fonts(qss: str) -> str:
+    """Aplica FONT_SCALE a todos los ``font-size`` del QSS."""
+    def replace(match: re.Match) -> str:
+        size = float(match.group(1)) * FONT_SCALE
+        text = f"{size:.1f}".rstrip("0").rstrip(".")
+        return f"font-size: {text}pt"
+
+    if FONT_SCALE == 1.0:
+        return qss
+    return re.sub(r"font-size:\s*([\d.]+)pt", replace, qss)
+
+
 def build_stylesheet(theme_name: str = "light") -> str:
     palette = THEMES.get(theme_name, LIGHT)
     assets = generate_assets(palette)
-    return QSS.substitute(**palette, CHEVRON=assets["chevron"],
-                          CHEVRON_UP=assets["chevron_up"],
-                          CHECK=assets["check"])
+    return _scale_fonts(QSS.substitute(
+        **palette, CHEVRON=assets["chevron"],
+        CHEVRON_UP=assets["chevron_up"], CHECK=assets["check"]))
 
 
 def apply_theme(app: QApplication, theme_name: str = "light") -> None:
@@ -1221,7 +1236,7 @@ def apply_theme(app: QApplication, theme_name: str = "light") -> None:
     app.setStyle("Fusion")
     app.setPalette(build_palette(theme_name))
     app.setWindowIcon(app_icon())
-    font = QFont("Segoe UI", 10)
+    font = QFont("Segoe UI", 11)
     font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
     app.setFont(font)
     app.setStyleSheet(build_stylesheet(theme_name))

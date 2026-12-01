@@ -184,29 +184,42 @@ def recommended_memory_mb(ram_total_mb: int | None = None) -> int:
     """Memoria sugerida para Minecraft.
 
     En equipos con poca RAM (<= 5 GB, p. ej. Intel N4120 + 4 GB) se
-    recomienda 1.5 GB para no ahogar al sistema; en el resto, ~25% de la
-    RAM fisica, entre 2 y 8 GB.
+    recomienda 1.5 GB para no ahogar al sistema; en el resto, ~30% de la
+    RAM fisica, entre 2 y 10 GB. Es el "punto dulce": suficiente heap para
+    chunks y mods sin reservar memoria que el juego no usa.
     """
     total = ram_total_mb or ram_mb()
     if total <= 0:
         return 2048
     if total <= 5120:
         return 1536
-    return max(2048, min(8192, int(total * 0.25 // 512) * 512))
+    return max(2048, min(10240, int(total * 0.30 // 512) * 512))
+
+
+def headroom_memory_mb(ram_total_mb: int | None = None) -> int:
+    """Punto dulce +20%: margen para picos sin quedarse corto.
+
+    Con 15 GB instalados da ~4.5 GB de base y ~5.5 GB con el margen, muy
+    por debajo de los ~12 GB libres: cero sorpresas y sitio para el sistema.
+    """
+    from .constants import MEMORY_STEP_MB
+    sweet = recommended_memory_mb(ram_total_mb)
+    return max(sweet, int(sweet * 1.2 // MEMORY_STEP_MB) * MEMORY_STEP_MB)
 
 
 def memory_slider_max_mb(ram_total_mb: int | None = None) -> int:
     """Maximo del selector de RAM segun la memoria instalada.
 
-    Reserva ~0.5 GB para el sistema y nunca supera el tope global. En un
-    equipo de 4 GB el selector llega a ~3.5 GB en lugar de los 16 GB
-    genericos, evitando configuraciones que harian fallar al juego.
+    Reserva el 20% de la RAM (minimo 2 GB) para Windows y el resto de
+    programas, asi el juego nunca pide memoria que el equipo no tiene. En
+    un equipo de 15 GB el selector llega a ~12 GB, no a los 16 GB
+    genericos.
     """
     from .constants import MAX_MEMORY_MB, MEMORY_STEP_MB
     total = ram_total_mb or ram_mb()
     if total <= 0:
         return MAX_MEMORY_MB
-    usable = total - 512
+    usable = total - max(2048, int(total * 0.20))
     cap = int(usable // MEMORY_STEP_MB) * MEMORY_STEP_MB
     return max(2048, min(MAX_MEMORY_MB, cap))
 

@@ -132,15 +132,24 @@ def _qt_plugin_entries():
 
 
 def _merge_entries(entries):
-    known = {dest.replace("\\", "/").lower()
-             for dest, _src, _kind in a.binaries}
+    """Anade lo que falte sin duplicar por destino NI por nombre de archivo.
+
+    PyInstaller ya deja VCRUNTIME140*.dll junto a los modulos Qt; meter otra
+    copia en _internal solo engorda el paquete y puede cargar la equivocada.
+    """
+    known_paths = {dest.replace("\\", "/").lower()
+                   for dest, _src, _kind in a.binaries}
+    known_names = {Path(dest).name.lower()
+                   for dest, _src, _kind in a.binaries}
     added = 0
     for dest, src, kind in entries:
         key = dest.replace("\\", "/").lower()
-        if key in known:
+        name = Path(dest).name.lower()
+        if key in known_paths or name in known_names:
             continue
         a.binaries.append((dest, src, kind))
-        known.add(key)
+        known_paths.add(key)
+        known_names.add(name)
         added += 1
     return added
 
@@ -173,9 +182,42 @@ def _compat_entries():
     return entries
 
 
+def _dedupe_binaries():
+    """Deja una sola copia de cada DLL en el paquete.
+
+    PyInstaller puede acabar con la misma DLL en _internal y en
+    PyQt6\\Qt6\\bin (p. ej. VCRUNTIME140). Se conserva la copia que ya
+    vive junto a los modulos Qt y se descarta la redundante.
+    """
+    kept: dict[str, tuple] = {}
+    order: list[str] = []
+    removed = 0
+    for entry in a.binaries:
+        dest = entry[0]
+        if not dest.lower().endswith(".dll"):
+            key = "path:" + dest.lower()
+            kept[key] = entry
+            order.append(key)
+            continue
+        key = Path(dest).name.lower()
+        current = kept.get(key)
+        if current is None:
+            kept[key] = entry
+            order.append(key)
+            continue
+        removed += 1
+        current_norm = current[0].replace("\\", "/").lower()
+        new_norm = dest.replace("\\", "/").lower()
+        if "qt6/bin" in new_norm and "qt6/bin" not in current_norm:
+            kept[key] = entry
+    a.binaries[:] = [kept[key] for key in order]
+    return removed
+
+
 print("[spec] entradas autocontenidas anadidas:",
       _merge_entries(_crt_entries() + _qt_plugin_entries()
                      + _compat_entries()))
+print("[spec] DLLs duplicadas eliminadas:", _dedupe_binaries())
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

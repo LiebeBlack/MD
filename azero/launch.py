@@ -130,7 +130,11 @@ def build_command(prepared: PreparedGame,
     features = default_features()
     memory = max(1024, int(settings.memory_mb))
 
-    jvm: list[str] = [f"-Xms{min(memory, 1024)}M", f"-Xmx{memory}M"]
+    # Heap perezoso: -Xmx es el limite que el usuario elige y -Xms se queda
+    # bajo (1/4, entre 512 MB y 1 GB) para que la JVM pida memoria escalonada
+    # segun la necesita en lugar de reservarla toda al arrancar.
+    initial = max(512, min(1024, memory // 4))
+    jvm: list[str] = [f"-Xms{initial}M", f"-Xmx{memory}M"]
 
     # arguments.default-user-jvm (26.x): flags que Mojang aplica cuando el
     # usuario no personaliza la JVM. Se ignoran los tamanos de heap porque

@@ -121,7 +121,9 @@ class PlayPage(ScrollPage):
 
         left_layout.addWidget(self._quick_card())
         left_layout.addStretch(1)
-        columns.addWidget(left, 2)
+        # Con la tipografia ampliada, el panel izquierdo necesita algo mas
+        # de aire (antes 2:3 dejaba el UUID y el slider muy apretados).
+        columns.addWidget(left, 3)
 
         console_card = Card()
         console_head = QHBoxLayout()
@@ -179,7 +181,7 @@ class PlayPage(ScrollPage):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(theme.CARD_SPACING)
         right_layout.addWidget(console_card, 1)
-        columns.addWidget(right, 3)
+        columns.addWidget(right, 4)
         self.body.addLayout(columns, 1)
 
     def _copy_console(self) -> None:
@@ -223,24 +225,17 @@ class PlayPage(ScrollPage):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(3)
 
-        self.name_edit = QLineEdit(self.shell.settings.username)
-        self.name_edit.setObjectName("nameEdit")
-        self.name_edit.setMaxLength(16)
-        self.name_edit.setPlaceholderText("Nombre de jugador")
-        self.name_edit.setToolTip(
-            "Nombre offline de 3 a 16 caracteres (letras, números y _).")
-        self.name_edit.textChanged.connect(self.shell._on_username_changed)
-
-        self.account_label = QLabel()
-        self.account_label.setObjectName("valueLabel")
-        self.account_label.setVisible(False)
+        # El nombre se edita SOLO en Cuenta › Perfil offline: aquí se
+        # muestra para no tener dos campos distintos con el mismo valor.
+        self.name_label = QLabel(self.shell.settings.username or "—")
+        self.name_label.setObjectName("valueLabel")
+        self.name_label.setToolTip("Se cambia en Cuenta › Perfil offline")
 
         self.uuid_label = QLabel()
         self.uuid_label.setObjectName("mono")
         self.uuid_label.setWordWrap(True)
 
-        column.addWidget(self.name_edit)
-        column.addWidget(self.account_label)
+        column.addWidget(self.name_label)
         column.addWidget(self.uuid_label)
         row.addWidget(self.avatar)
         row.addLayout(column, 1)
@@ -361,8 +356,9 @@ class PlayPage(ScrollPage):
         self.ram_slider.setSingleStep(MEMORY_STEP_MB)
         self.ram_slider.setPageStep(1024)
         self.ram_slider.setToolTip(
-            f"Máximo recomendado: {_gb_text(ram_max)}. Asignar más RAM de "
-            "la disponible ralentiza el equipo y puede cerrar el juego.")
+            f"Tope para este equipo: {_gb_text(ram_max)} "
+            f"({hardware.ram_mb()} MB instalados). El juego empieza con "
+            "poca memoria y va pidiendo más según la necesita.")
         self.ram_slider.valueChanged.connect(self.shell._on_ram_changed)
         self.ram_slider.valueChanged.connect(self._sync_ram_presets)
         self.ram_slider.sliderReleased.connect(self._commit_ram)
@@ -371,12 +367,14 @@ class PlayPage(ScrollPage):
         presets = QHBoxLayout()
         presets.setSpacing(6)
         recommended = hardware.recommended_memory_mb()
+        headroom = hardware.headroom_memory_mb()
         # Sin presets repetidos: si "Recomendado" o "Máx" coinciden con un
         # valor fijo, se muestra una sola vez (antes salían dos botones
         # idénticos en equipos con 4 GB recomendados).
         seen: set[int] = set()
         for label, mb in (("2 GB", 2048), ("4 GB", 4096),
                           ("Recomendado", recommended),
+                          ("+20 %", headroom),
                           ("Máx", ram_max)):
             value = max(self.ram_slider.minimum(),
                         min(self.ram_slider.maximum(), mb))
@@ -448,10 +446,10 @@ class PlayPage(ScrollPage):
         self.avatar.set_identity(name or "?", uuid_ or name or "?")
         self.uuid_label.setText(f"UUID {uuid_}" if uuid_
                                 else "UUID pendiente")
-        self.name_edit.setVisible(not online)
-        self.account_label.setVisible(online)
-        if online:
-            self.account_label.setText(name)
+        self.name_label.setText(name or "—")
+        self.name_label.setToolTip(
+            "Cuenta oficial de Minecraft" if online
+            else "Perfil offline · se cambia en Cuenta")
         self.uuid_label.setToolTip(
             "Cuenta oficial de Minecraft" if online
             else "UUID offline v3 (Java nameUUIDFromBytes)")
@@ -462,7 +460,7 @@ class PlayPage(ScrollPage):
 
     def set_busy_widgets(self, busy: bool) -> None:
         widgets: list[QWidget] = [
-            self.name_edit, self.version_picker, self.ram_slider,
+            self.version_picker, self.ram_slider,
             self.auto_close_check, self.server_edit, self.optifine_button,
             self.manage_mods_button,
         ]

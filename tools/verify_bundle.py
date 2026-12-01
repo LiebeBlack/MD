@@ -153,6 +153,19 @@ def main() -> int:
         if len(extras) > 1:
             print("[verify] DLLs de compatibilidad: " + ", ".join(extras))
 
+    # Ninguna DLL debe viajar dos veces: copia redundante, paquete mas
+    # grande y riesgo de cargar la equivocada.
+    seen: dict[str, Path] = {}
+    for item in DIST.rglob("*.dll"):
+        key = item.name.lower()
+        if key in seen:
+            errors.append(
+                f"{item.name} esta duplicada: "
+                f"{seen[key].relative_to(DIST)} y "
+                f"{item.relative_to(DIST)}")
+        else:
+            seen[key] = item
+
     checked = 0
     for name in sorted({item.name for item in index.values()}):
         path = index[name.lower()]
