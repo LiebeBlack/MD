@@ -12,6 +12,7 @@ Uso: python packaging/make_icon.py
 
 from __future__ import annotations
 
+import os
 import struct
 import sys
 from pathlib import Path
@@ -35,6 +36,13 @@ def _save_bmp(pixmap, path: Path) -> None:
 
 
 def main() -> int:
+    # Solo se rasterizan imagenes: la plataforma offscreen evita depender de
+    # la sesion grafica y del componente de color de Windows (en equipos
+    # LTSC sin ColorAdapterClient.dll, abrir la plataforma "windows" aborta
+    # el proceso con el error de "no Qt platform plugin could be
+    # initialized" y rompe el build).
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
     from PyQt6.QtCore import QBuffer, QIODevice
     from PyQt6.QtGui import QImage
     from PyQt6.QtWidgets import QApplication
