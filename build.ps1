@@ -43,14 +43,24 @@ Invoke-Step "Dependencias" {
 # 2. Icono del ejecutable
 Invoke-Step "Icono" { & $venvPython packaging\make_icon.py }
 
-# 3. Ejecutable con PyInstaller
+# 3. Shim de compatibilidad ICM (ColorAdapterClient.dll)
+Invoke-Step "Shim ICM" {
+    & $venvPython tools\build_icm_shim.py
+}
+
+# 4. Ejecutable con PyInstaller
 Invoke-Step "PyInstaller" {
     & $venvPython -m PyInstaller azero.spec --noconfirm --clean
 }
 
+# 4b. El paquete debe ser autocontenido (VC++, Qt y plugins dentro).
+Invoke-Step "Verificacion del paquete" {
+    & $venvPython tools\verify_bundle.py
+}
+
 Write-Host "`nEjecutable generado en: $root\dist\AZeroCraft\AZeroCraft.exe" -ForegroundColor Green
 
-# 4. Instalador Inno Setup (opcional)
+# 5. Instalador Inno Setup (opcional)
 if ($Installer) {
     # La version del instalador debe seguir a APP_VERSION; si no, el
     # setup se generaria con un nombre y una ficha obsoletos.

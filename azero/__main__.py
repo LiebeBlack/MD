@@ -23,5 +23,8 @@ def _check_python() -> None:
 
 if __name__ == "__main__":
     _check_python()
+    # Registra las DLL del paquete (VC++ y Qt) antes de importar PyQt6.
+    from .runtime_env import configure as _configure_runtime
+    _configure_runtime()
     from .app import main
     raise SystemExit(main())

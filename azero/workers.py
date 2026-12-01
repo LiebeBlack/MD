@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
-from . import forge, launch, loaders, manifest, msauth, optifine
+from . import forge, launch, loaders, manifest, msauth, optifine, skins
 from .install import TaskContext
 from .util import CancelledError
 
@@ -252,6 +252,38 @@ class LoaderInstallWorker(QThread):
             self.failed.emit(str(error))
             return
         self.done.emit(profile)
+
+
+class SkinWorker(QThread):
+    """Aplica (o restablece) la skin de la cuenta Microsoft activa."""
+
+    done = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, settings, data: bytes | None,
+                 model: str = skins.MODEL_CLASSIC, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.data = data
+        self.model = model
+
+    def run(self) -> None:
+        try:
+            profile = msauth.resolve_profile(self.settings)
+            if getattr(profile, "user_type", "") != "msa":
+                raise skins.SkinError(
+                    "Necesitas una cuenta Microsoft activa para cambiar la "
+                    "skin en línea. En modo offline la skin solo se guarda "
+                    "en el equipo.")
+            if self.data is None:
+                skins.reset_skin(profile.access_token)
+                self.done.emit("Skin restablecida a la oficial de Minecraft.")
+            else:
+                skins.upload_skin(profile.access_token, self.data,
+                                  self.model)
+                self.done.emit(f"Skin aplicada a {profile.name}.")
+        except Exception as error:  # noqa: BLE001 - se muestra al usuario
+            self.failed.emit(str(error))
 
 
 class MSLoginWorker(QThread):

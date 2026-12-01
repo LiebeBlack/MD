@@ -76,7 +76,7 @@ def _official_mc_dir() -> Path:
 
 def _derive() -> None:
     """Recalcula todas las rutas derivadas de DATA_DIR."""
-    global DATA_DIR, SETTINGS_FILE, CACHE_DIR, JAVA_DIR, LOGS_DIR
+    global DATA_DIR, SETTINGS_FILE, CACHE_DIR, JAVA_DIR, LOGS_DIR, SKINS_DIR
     global MC_DIR, VERSIONS_DIR, LIBRARIES_DIR, ASSETS_DIR, NATIVES_DIR
 
     DATA_DIR = _default_data_dir().expanduser()
@@ -84,6 +84,7 @@ def _derive() -> None:
     CACHE_DIR = DATA_DIR / "cache"
     JAVA_DIR = DATA_DIR / "java"
     LOGS_DIR = DATA_DIR / "logs"
+    SKINS_DIR = DATA_DIR / "skins"
 
     MC_DIR = _official_mc_dir()
     VERSIONS_DIR = MC_DIR / "versions"
@@ -122,7 +123,7 @@ def clear_data_dir_override() -> None:
 
 
 def ensure_dirs() -> None:
-    for path in (DATA_DIR, CACHE_DIR, JAVA_DIR, LOGS_DIR, MC_DIR,
+    for path in (DATA_DIR, CACHE_DIR, JAVA_DIR, LOGS_DIR, SKINS_DIR, MC_DIR,
                  VERSIONS_DIR, LIBRARIES_DIR, ASSETS_DIR):
         path.mkdir(parents=True, exist_ok=True)
 

@@ -20,7 +20,7 @@ _STR_FIELDS = {
     "username", "active_account", "version", "java_path",
     "extra_jvm_args", "server", "optifine_profile", "last_optifine",
     "game_priority", "gc_preset", "win_geometry", "ui_theme",
-    "extra_mc_dirs",
+    "extra_mc_dirs", "skin_path", "skin_model",
 }
 
 
@@ -77,6 +77,9 @@ class Settings:
     # Modo sin conexion: solo usa la cache local, no verifica hashes
     # (SHA-1/SHA-256) ni exige manifiesto/indices descargados.
     offline_mode: bool = False
+    # Ultima skin editada (copia en DATA_DIR/skins) y su modelo de brazos.
+    skin_path: str = ""
+    skin_model: str = "classic"
 
     @classmethod
     def load(cls) -> "Settings":
@@ -95,8 +98,11 @@ class Settings:
         if settings.game_priority not in (
                 "idle", "below_normal", "normal", "above_normal", "high"):
             settings.game_priority = "normal"
-        if settings.gc_preset not in ("auto", "g1", "serial", "parallel"):
+        if settings.gc_preset not in (
+                "auto", "g1", "serial", "parallel"):
             settings.gc_preset = "auto"
+        if settings.skin_model not in ("classic", "slim"):
+            settings.skin_model = "classic"
         settings.cpu_cores = max(0, settings.cpu_cores)
         # Ajuste unico al hardware real en el primer arranque (equipo modesto:
         # menos RAM para el juego y GC de un solo hilo). Solo toca valores que

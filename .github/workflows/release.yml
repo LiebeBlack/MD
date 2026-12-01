@@ -48,8 +48,14 @@ jobs:
       - name: Generate icon
         run: python packaging/make_icon.py
 
+      - name: Build ICM compatibility shim
+        run: python tools/build_icm_shim.py
+
       - name: Build executable (PyInstaller)
         run: python -m PyInstaller azero.spec --noconfirm --clean
+
+      - name: Verify bundled runtime (VC++, Qt plugins)
+        run: python tools/verify_bundle.py
 
       - name: Install Inno Setup
         shell: pwsh

@@ -24,6 +24,7 @@ from ..workers import LaunchWorker, ManifestWorker, OptiFineWorker
 from . import theme
 from .pages import (AboutPage, AccountPage, PlayPage, SettingsPage,
                     VersionsPage)
+from .skins import SkinsPage
 from .widgets import faint_label, make_button, repolish
 
 
@@ -93,6 +94,7 @@ class MainWindow(QMainWindow):
         self._page_specs = (
             ("Jugar", "play"),
             ("Versiones", "versions"),
+            ("Skins", "skins"),
             ("Cuenta", "account"),
             ("Ajustes", "settings"),
             ("Acerca de", "about"),
@@ -105,8 +107,9 @@ class MainWindow(QMainWindow):
             if line.strip())
 
         self.setWindowTitle(f"{APP_NAME} Launcher")
-        self.resize(1120, 720)
-        self.setMinimumSize(960, 640)
+        width, height = self._initial_size()
+        self.resize(width, height)
+        self.setMinimumSize(min(1000, width), min(660, height))
         if self.settings.win_geometry:
             try:
                 self.restoreGeometry(
@@ -114,6 +117,7 @@ class MainWindow(QMainWindow):
                         self.settings.win_geometry.encode("ascii")))
             except Exception:  # noqa: BLE001 - geometria corrupta: ignorar
                 pass
+            self._ensure_on_screen()
         else:
             _center_window(self)
 
@@ -135,7 +139,7 @@ class MainWindow(QMainWindow):
         refresh_shortcut.activated.connect(self._reload_versions)
         clear_shortcut = QShortcut(QKeySequence("Ctrl+L"), self)
         clear_shortcut.activated.connect(lambda: self.console.clear())
-        for index in range(5):
+        for index in range(len(self._page_specs)):
             nav_shortcut = QShortcut(QKeySequence(f"Ctrl+{index + 1}"), self)
             nav_shortcut.activated.connect(
                 lambda idx=index: self._go_page(idx))
@@ -157,14 +161,14 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.play_page = PlayPage(self)
         self.versions_page = VersionsPage(self)
+        self.skins_page = SkinsPage(self)
         self.account_page = AccountPage(self)
         self.settings_page = SettingsPage(self)
         self.about_page = AboutPage(self)
-        self.stack.addWidget(self.play_page)
-        self.stack.addWidget(self.versions_page)
-        self.stack.addWidget(self.account_page)
-        self.stack.addWidget(self.settings_page)
-        self.stack.addWidget(self.about_page)
+        for page in (self.play_page, self.versions_page, self.skins_page,
+                     self.account_page, self.settings_page,
+                     self.about_page):
+            self.stack.addWidget(page)
 
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -215,7 +219,7 @@ class MainWindow(QMainWindow):
                                 QSizePolicy.Policy.Fixed)
         self.tabs.setAccessibleName("Navegación")
         self.tabs.setToolTip(
-            "Navegación · Ctrl+Tab · Ctrl+1–5")
+            "Navegación · Ctrl+Tab · Ctrl+1–6")
         for index in range(len(self._page_specs)):
             self._add_page_tab(index)
         self.tabs.currentChanged.connect(self._on_tab_changed)
@@ -350,8 +354,10 @@ class MainWindow(QMainWindow):
         elif index == 1:
             self.versions_page.refresh_all()
         elif index == 2:
+            self.skins_page.refresh()
+        elif index == 3:
             self.account_page.refresh_accounts()
-        elif index == 4:
+        elif index == 5:
             self.about_page.ensure_update_check()
 
     def _go_page(self, index: int) -> None:
@@ -371,7 +377,7 @@ class MainWindow(QMainWindow):
 
     def _go_settings(self) -> None:
         if not self._is_busy():
-            self._go_page(3)
+            self._go_page(4)
 
     def _focus_version_picker(self) -> None:
         """Abre el selector de versiones con el teclado (Ctrl+K)."""
@@ -815,6 +821,13 @@ class MainWindow(QMainWindow):
 
         self.settings.version = version_id
         self._save_settings()
+        # Si la skin se usa en el juego, se refresca el pack antes de jugar.
+        skins_page = getattr(self, "skins_page", None)
+        if skins_page is not None:
+            try:
+                skins_page.sync_game_pack()
+            except Exception:  # noqa: BLE001 - nunca impedir el arranque
+                pass
         shown_name = name if online else self.settings.username.strip()
         self.console.append(f"=== {version_id} · {shown_name} ===")
 
@@ -1044,6 +1057,27 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.MC_DIR)))
 
     # --------------------------------------------------------------- window
+    @staticmethod
+    def _initial_size() -> tuple[int, int]:
+        """Tamaño inicial cómodo para la pantalla disponible.
+
+        En portátiles 1366x768 la ventana no debe nacer más alta que el
+        escritorio (ni quedar tapada por la barra de tareas), y en monitores
+        grandes tampoco estirarse de borde a borde.
+        """
+        screen = QApplication.primaryScreen()
+        if screen is None:
+            return 1180, 760
+        available = screen.availableGeometry()
+        width = max(1000, min(1280, int(available.width() * 0.88)))
+        height = max(640, min(840, int(available.height() * 0.90)))
+        return width, height
+
+    def _ensure_on_screen(self) -> None:
+        """Re-centra la ventana si la geometria guardada cae fuera."""
+        if QApplication.screenAt(self.frameGeometry().center()) is None:
+            _center_window(self)
+
     def showEvent(self, event) -> None:  # noqa: N802 - API de Qt
         super().showEvent(event)
         if not self._titlebar_done:
@@ -1060,6 +1094,12 @@ class MainWindow(QMainWindow):
         if settings_page is not None:
             try:
                 settings_page.save_if_dirty()
+            except Exception:  # noqa: BLE001 - nunca impedir el cierre
+                pass
+        skins_page = getattr(self, "skins_page", None)
+        if skins_page is not None:
+            try:
+                skins_page.shutdown()
             except Exception:  # noqa: BLE001 - nunca impedir el cierre
                 pass
         self._save_settings()
@@ -1092,6 +1132,8 @@ class MainWindow(QMainWindow):
                    self._of_worker,
                    getattr(getattr(self, "account_page", None),
                            "_login_worker", None),
+                   getattr(getattr(self, "skins_page", None),
+                           "_worker", None),
                    getattr(getattr(self, "about_page", None),
                            "_update_checker", None),
                    forge_worker, loader_worker]

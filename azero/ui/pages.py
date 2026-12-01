@@ -246,7 +246,7 @@ class PlayPage(ScrollPage):
         row.addLayout(column, 1)
         row.addWidget(make_button(
             "Cambiar", "ghost", "Cambiar de cuenta",
-            lambda: self.shell._go_page(2)), 0,
+            lambda: self.shell._go_page(3)), 0,
             Qt.AlignmentFlag.AlignVCenter)
         card.body.addLayout(row)
         return card
@@ -303,7 +303,7 @@ class PlayPage(ScrollPage):
         self.manage_mods_button = make_button(
             "Gestionar", "ghost",
             "Abrir Ajustes › Mods",
-            lambda: self.shell._go_page(3))
+            lambda: self.shell._go_page(4))
         mods_row.addWidget(self.manage_mods_button)
         card.body.addLayout(mods_row)
         self._refresh_mods_status()

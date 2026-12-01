@@ -1,0 +1,9 @@
+; Exportaciones exactas que importa mscms.dll (sin decoracion de nombres).
+LIBRARY ColorAdapterClient
+
+EXPORTS
+    ModernColorGetGDILutFromHDC
+    ModernColorSetGDILut
+    ModernColorSetGDILutFromHDC
+    ModernColorSetLut
+    ModernColorSetMatrix

@@ -163,6 +163,14 @@ def nav_icon(kind: str, color: str, size: int = 32) -> QIcon:
         path.moveTo(7, 26)
         path.cubicTo(7.5, 19, 24.5, 19, 25, 26)
         painter.drawPath(path)
+    elif kind == "skins":
+        painter.drawEllipse(QRectF(12, 5, 8, 8))
+        path = QPainterPath()
+        path.moveTo(9, 27)
+        path.lineTo(9, 21)
+        path.cubicTo(9, 16, 23, 16, 23, 21)
+        path.lineTo(23, 27)
+        painter.drawPath(path)
     elif kind == "settings":
         for y, knob in ((10, 13), (16, 20), (22, 11)):
             painter.drawLine(QPointF(7, y), QPointF(25, y))
