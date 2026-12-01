@@ -9,6 +9,7 @@ correspondiente sobre cada cara con ``QTransform.quadToQuad``.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -16,7 +17,8 @@ if TYPE_CHECKING:
 
 from PyQt6.QtCore import (QBuffer, QByteArray, QIODevice, QPointF, QRect,
                           QRectF, Qt, QTimer, pyqtSignal)
-from PyQt6.QtGui import (QColor, QImage, QPainter, QPen, QPolygonF, QTransform)
+from PyQt6.QtGui import (QColor, QImage, QPainter, QPen, QPolygonF,
+                         QRadialGradient, QTransform)
 from PyQt6.QtWidgets import (QColorDialog, QComboBox, QFileDialog,
                              QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                              QMessageBox, QSizePolicy, QVBoxLayout, QWidget)
@@ -192,6 +194,19 @@ class SkinPreview(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        # Halo suave detrás del personaje: da profundidad sin recargar.
+        glow = QRadialGradient(
+            QPointF(self.width() / 2.0, self.height() * 0.46),
+            max(self.width(), self.height()) * 0.42)
+        inner = QColor(theme.COLORS["ACCENT"])
+        inner.setAlpha(26)
+        outer = QColor(theme.COLORS["ACCENT"])
+        outer.setAlpha(0)
+        glow.setColorAt(0.0, inner)
+        glow.setColorAt(1.0, outer)
+        painter.fillRect(self.rect(), glow)
+
         parts = _parts(self._slim)
 
         points = [_project(*corner)
@@ -213,11 +228,13 @@ class SkinPreview(QWidget):
         painter.scale(scale, scale)
         painter.translate(-span.center())
 
-        # Sombra de contacto bajo los pies.
+        # Sombra de contacto bajo los pies (dos capas: da volumen).
         feet = _project(0.0, 0.0, 0.0)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 34))
-        painter.drawEllipse(QRectF(feet.x() - 11, feet.y() - 1.6, 22, 3.4))
+        painter.setBrush(QColor(0, 0, 0, 18))
+        painter.drawEllipse(QRectF(feet.x() - 14, feet.y() - 2.2, 28, 4.6))
+        painter.setBrush(QColor(0, 0, 0, 40))
+        painter.drawEllipse(QRectF(feet.x() - 9, feet.y() - 1.4, 18, 3.0))
 
         for part in parts:
             self._draw_part(painter, part)
@@ -281,6 +298,7 @@ class SkinAtlas(QWidget):
         self._undo: list[QImage] = []
         self._redo: list[QImage] = []
         self._last: tuple[int, int] | None = None
+        self._hover: tuple[int, int] | None = None
         self._drawing = False
         self._zoom = 6
         self.setFixedSize(SKIN_PX * self._zoom, SKIN_PX * self._zoom)
@@ -409,9 +427,12 @@ class SkinAtlas(QWidget):
         self.changed.emit()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - API de Qt
+        pixel = self._pixel_at(event.position())
+        if pixel != self._hover:
+            self._hover = pixel
+            self.update()
         if not self._drawing:
             return
-        pixel = self._pixel_at(event.position())
         if pixel is None or pixel == self._last:
             return
         previous = self._erasing
@@ -427,10 +448,28 @@ class SkinAtlas(QWidget):
         self._drawing = False
         self._last = None
 
+    def leaveEvent(self, event) -> None:  # noqa: N802 - API de Qt
+        if self._hover is not None:
+            self._hover = None
+            self.update()
+        super().leaveEvent(event)
+
     # -------------------------------------------------------------- dibujo
     def paintEvent(self, event) -> None:  # noqa: N802 - API de Qt
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(theme.COLORS["SURFACE_ALT"]))
+        # Tablero de ajedrez: así se ven los píxeles borrados (transparentes),
+        # que antes se confundían con el fondo del panel.
+        cell = max(6, int(self._zoom))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(255, 255, 255, 16))
+        rows = range(0, self.height(), cell)
+        columns = range(0, self.width(), cell)
+        for row_index, top in enumerate(rows):
+            for column_index, left in enumerate(columns):
+                if (row_index + column_index) % 2 == 0:
+                    painter.drawRect(QRect(left, top, cell, cell))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         size = SKIN_PX * self._zoom
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,
                               False)
@@ -448,6 +487,13 @@ class SkinAtlas(QWidget):
             offset = index * self._zoom + 0.5
             painter.drawLine(QPointF(offset, 0), QPointF(offset, size))
             painter.drawLine(QPointF(0, offset), QPointF(size, offset))
+        if self._hover is not None:
+            hover_x, hover_y = self._hover
+            painter.setPen(QPen(QColor(theme.COLORS["ACCENT"]), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(QRectF(hover_x * self._zoom + 1,
+                                    hover_y * self._zoom + 1,
+                                    self._zoom - 2, self._zoom - 2))
         painter.setPen(QPen(QColor(theme.COLORS["BORDER"]), 1))
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         painter.end()
@@ -631,6 +677,9 @@ class SkinsPage(ScrollPage):
         self.library = QListWidget()
         self.library.setMinimumHeight(96)
         self.library.setMaximumHeight(150)
+        self.library.setToolTip(
+            "Clic en una fila para editarla; «Al juego» la activa sin cuenta")
+        self.library.itemClicked.connect(self._on_library_clicked)
         card.body.addWidget(self.library)
         self.library_empty = QLabel("Todavía no hay skins guardadas.")
         self.library_empty.setObjectName("emptyState")
@@ -673,6 +722,9 @@ class SkinsPage(ScrollPage):
 
         self.game_status = faint_label("")
         card.body.addWidget(self.game_status)
+        card.body.addWidget(faint_label(
+            "En servidores online, los demás jugadores ven la skin de tu "
+            "cuenta; este pack cambia lo que ves en tu cliente."))
         return card
 
     # ------------------------------------------------------------ estado
@@ -882,22 +934,37 @@ class SkinsPage(ScrollPage):
         self.library.clear()
         self.library.setVisible(bool(entries))
         self.library_empty.setVisible(not entries)
+        current = (self.shell.settings.skin_path or "")
         for path in entries:
             row, layout = list_row()
-            label = QLabel(path.name)
+            label = QLabel(path.stem)
             label.setObjectName("valueLabel")
+            label.setToolTip(path.name)
             layout.addWidget(label, 1)
+            if str(path) == current:
+                layout.addWidget(Pill("EN USO", accent=True))
+            # Dos acciones: el resto se hace pulsando la fila (editar).
             layout.addWidget(make_button(
-                "Cargar", "ghost", "Editar esta skin",
-                lambda target=path: self._load_from_library(target)))
+                "Al juego", "accent",
+                "Cargarla y verla en el juego, sin cuenta y sin conexión",
+                lambda target=path: self._use_in_game(target)))
             layout.addWidget(make_button(
                 "Eliminar", "danger", "Borrar de la biblioteca",
                 lambda target=path: self._delete_from_library(target)))
             row.ensurePolished()
+            row.setToolTip("Clic para editar esta skin")
             item = QListWidgetItem()
             item.setSizeHint(row.sizeHint())
+            item.setData(Qt.ItemDataRole.UserRole, str(path))
+            item.setToolTip(path.name)
             self.library.addItem(item)
             self.library.setItemWidget(item, row)
+
+    def _on_library_clicked(self, item: QListWidgetItem) -> None:
+        """Clic en la fila: carga esa skin en el editor y la vista previa."""
+        target = item.data(Qt.ItemDataRole.UserRole)
+        if target:
+            self._load_from_library(Path(str(target)))
 
     def _load_from_library(self, path) -> None:
         try:
@@ -912,7 +979,18 @@ class SkinsPage(ScrollPage):
             return
         self._name = path.stem
         self._apply_image(image, size, str(path))
+        self.shell.settings.skin_path = str(path)
+        try:
+            self.shell.settings.save()
+        except OSError:
+            pass
+        self._refresh_library()
         self._set_status(f"Cargada {path.name}.", "ok")
+
+    def _use_in_game(self, path) -> None:
+        """Carga una skin guardada y la deja activa en el juego."""
+        self._load_from_library(path)
+        self._apply_to_game()
 
     def _delete_from_library(self, path) -> None:
         answer = QMessageBox.question(

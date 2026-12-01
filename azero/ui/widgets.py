@@ -376,6 +376,7 @@ class _VersionPopup(QFrame):
     picked = pyqtSignal(str)
 
     _ROLE_ID = Qt.ItemDataRole.UserRole + 1
+    _ROLE_PLAIN = Qt.ItemDataRole.UserRole + 2
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent, Qt.WindowType.Popup)
@@ -389,7 +390,16 @@ class _VersionPopup(QFrame):
         self.search.setPlaceholderText("Filtrar versiones…")
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName("Filtrar versiones")
+        self.search.setToolTip(
+            "Escribe para filtrar · Enter elige el primer resultado · "
+            "Esc cierra")
+        self.search.returnPressed.connect(self._pick_first)
         layout.addWidget(self.search)
+
+        self.summary = faint_label("")
+        self.summary.setToolTip(
+            "Versiones base y perfiles con loader disponibles")
+        layout.addWidget(self.summary)
 
         self.tree = QTreeWidget()
         self.tree.setObjectName("versionTree")
@@ -415,6 +425,40 @@ class _VersionPopup(QFrame):
         self._rebuild()
         self._apply_filter(self.search.text())
 
+    def fit_height(self) -> int:
+        """Alto justo para las filas visibles (sin hueco vacio abajo)."""
+        row = self.tree.sizeHintForRow(0)
+        row = row if row > 0 else 24
+        return 12 + self.search.sizeHint().height() + 22 \
+            + self._visible_rows() * row + 18
+
+    def _visible_rows(self) -> int:
+        total = 0
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            if top.isHidden():
+                continue
+            total += 1
+            if not top.isExpanded():
+                continue
+            for j in range(top.childCount()):
+                family = top.child(j)
+                if family.isHidden():
+                    continue
+                total += 1
+                if not family.isExpanded():
+                    continue
+                for k in range(family.childCount()):
+                    base = family.child(k)
+                    if base.isHidden():
+                        continue
+                    total += 1
+                    if base.isExpanded():
+                        total += sum(
+                            1 for c in range(base.childCount())
+                            if not base.child(c).isHidden())
+        return max(1, total)
+
     def set_selected(self, version_id: str) -> None:
         self._selected = version_id
         target = self._find_item(self.tree.invisibleRootItem(),
@@ -423,6 +467,7 @@ class _VersionPopup(QFrame):
             self._expand_to(target)
             self.tree.setCurrentItem(target)
             self.tree.scrollToItem(target)
+        self._mark_selection()
 
     @staticmethod
     def _base_of(entry: dict) -> str:
@@ -503,9 +548,10 @@ class _VersionPopup(QFrame):
 
     def _version_item(self, vid: str, entry: dict | None,
                       base_id: str, category: str = "") -> QTreeWidgetItem:
-        item = QTreeWidgetItem(
-            [self._display_text(vid, base_id, category)])
+        text = self._display_text(vid, base_id, category)
+        item = QTreeWidgetItem([text])
         item.setData(0, self._ROLE_ID, vid)
+        item.setData(0, self._ROLE_PLAIN, text)
         item.setFlags(Qt.ItemFlag.ItemIsEnabled
                       | Qt.ItemFlag.ItemIsSelectable)
         if entry is not None and entry.get("local"):
@@ -566,7 +612,15 @@ class _VersionPopup(QFrame):
                         base_item.addChild(self._version_item(
                             child["id"], child, base_id, category))
         self._restore_expansion()
+        self._mark_selection()
         self._highlight()
+        total = sum(1 for entry in self._entries if entry.get("id"))
+        profiles = sum(1 for entry in self._entries
+                       if entry.get("id")
+                       and self._base_of(entry) != entry.get("id"))
+        self.summary.setText(
+            f"{total} versiones · {profiles} perfiles con loader"
+            if profiles else f"{total} versiones")
 
     # -------------------------------------------------------- expansion
     def _find_item(self, parent: QTreeWidgetItem,
@@ -607,6 +661,41 @@ class _VersionPopup(QFrame):
                                  self._selected)
         if target is not None:
             self.tree.setCurrentItem(target)
+
+    def _mark_selection(self) -> None:
+        """Marca la version elegida con un punto y negrita."""
+        self._mark_node(self.tree.invisibleRootItem())
+
+    def _mark_node(self, parent: QTreeWidgetItem) -> None:
+        for index in range(parent.childCount()):
+            item = parent.child(index)
+            vid = item.data(0, self._ROLE_ID)
+            if vid:
+                plain = item.data(0, self._ROLE_PLAIN) or item.text(0)
+                chosen = bool(self._selected) and vid == self._selected
+                item.setText(0, f"●  {plain}" if chosen else str(plain))
+                font = item.font(0)
+                font.setBold(chosen)
+                item.setFont(0, font)
+            self._mark_node(item)
+
+    def _pick_first(self) -> None:
+        """Enter en el buscador: elige la primera version visible."""
+        item = self._first_visible(self.tree.invisibleRootItem())
+        if item is not None:
+            self.picked.emit(str(item.data(0, self._ROLE_ID)))
+
+    def _first_visible(self, parent: QTreeWidgetItem):
+        for index in range(parent.childCount()):
+            item = parent.child(index)
+            if item.isHidden():
+                continue
+            if item.data(0, self._ROLE_ID):
+                return item
+            found = self._first_visible(item)
+            if found is not None:
+                return found
+        return None
 
     # ----------------------------------------------------------- filtro
     def _apply_filter(self, text: str) -> None:
@@ -740,9 +829,12 @@ class VersionPicker(QPushButton):
         screen = self.screen() or QApplication.primaryScreen()
         if screen is not None:
             area = screen.availableGeometry()
-            # El popup nunca debe salirse del area visible.
-            size = QSize(min(430, area.width() - 16),
-                         min(470, area.height() - 16))
+            # El popup nunca debe salirse del area visible y se ajusta al
+            # contenido: con pocas versiones no deja un hueco vacio enorme.
+            width = min(430, area.width() - 16)
+            height = max(260, min(self._popup.fit_height(),
+                                  min(470, area.height() - 16)))
+            size = QSize(width, height)
             if self._popup.size() != size:
                 self._popup.setFixedSize(size)
             popup_h = self._popup.height()

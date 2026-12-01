@@ -145,18 +145,32 @@ def _merge_entries(entries):
     return added
 
 
-# Shim de compatibilidad para LTSC sin el componente ICM de Windows:
-# va aparte (compat/) y solo se registra en el arranque cuando el sistema
-# no tiene su propio ColorAdapterClient.dll.
+# DLLs de compatibilidad: el shim ICM generado por tools/build_icm_shim.py
+# y cualquier otra *.dll que el usuario deje en packaging/compat/. Viajan a
+# _internal/compat y se precargan en el arranque (azero/runtime_env.py).
 _SHIM = ROOT / "build" / "icm" / "ColorAdapterClient.dll"
+_COMPAT_DIR = ROOT / "packaging" / "compat"
 
 
 def _compat_entries():
-    if not _SHIM.is_file():
+    entries = []
+    if _SHIM.is_file():
+        entries.append(("compat\\ColorAdapterClient.dll", str(_SHIM),
+                        "BINARY"))
+    else:
         print("[spec] AVISO: falta el shim ICM; ejecuta "
               "tools/build_icm_shim.py antes de PyInstaller")
-        return []
-    return [("compat\\ColorAdapterClient.dll", str(_SHIM), "BINARY")]
+    if _COMPAT_DIR.is_dir():
+        extra = sorted(_COMPAT_DIR.glob("*.dll"))
+        for dll in extra:
+            if dll.name.lower() == "coloradapterclient.dll" \
+                    and _SHIM.is_file():
+                continue
+            entries.append(("compat\\" + dll.name, str(dll), "BINARY"))
+        if extra:
+            print("[spec] DLLs de compatibilidad: "
+                  + ", ".join(item.name for item in extra))
+    return entries
 
 
 print("[spec] entradas autocontenidas anadidas:",

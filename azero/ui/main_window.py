@@ -29,13 +29,23 @@ from .widgets import faint_label, make_button, repolish
 
 
 def _center_window(window: QWidget) -> None:
-    """Centra la ventana en la pantalla disponible (primer arranque)."""
+    """Centra la ventana en el area util de su pantalla.
+
+    Se usa ``rect()`` (area de cliente) en vez de ``frameGeometry()``
+    porque antes de mostrar la ventana el marco real todavia no existe y
+    el centrado salia desplazado respecto a la barra de titulo.
+    """
     screen = window.screen() or QApplication.primaryScreen()
     if screen is None:
         return
+    available = screen.availableGeometry()
+    # Centrar el MARCO, no el area de cliente: el borde izquierdo del marco
+    # desplazaba la ventana unos pixeles y la sacaba del area util.
     frame = window.frameGeometry()
-    frame.moveCenter(screen.availableGeometry().center())
-    window.move(frame.topLeft())
+    left_off = frame.left() - window.x()
+    top_off = frame.top() - window.y()
+    window.move(available.center().x() - window.width() // 2 - left_off,
+                available.center().y() - window.height() // 2 - top_off)
 
 
 def _java_major_display(version_id: str,
@@ -107,18 +117,28 @@ class MainWindow(QMainWindow):
             if line.strip())
 
         self.setWindowTitle(f"{APP_NAME} Launcher")
-        width, height = self._initial_size()
-        self.resize(width, height)
-        self.setMinimumSize(min(1000, width), min(660, height))
+        screen = QApplication.primaryScreen()
+        width, height = self._initial_size(screen)
+        # Primero la geometria guardada y despues el tamano minimo: al
+        # contrario, el minimo podia recortar la ventana restaurada.
+        self._restored_geometry = False
         if self.settings.win_geometry:
             try:
-                self.restoreGeometry(
+                self._restored_geometry = bool(self.restoreGeometry(
                     QByteArray.fromBase64(
-                        self.settings.win_geometry.encode("ascii")))
+                        self.settings.win_geometry.encode("ascii"))))
             except Exception:  # noqa: BLE001 - geometria corrupta: ignorar
-                pass
-            self._ensure_on_screen()
-        else:
+                self._restored_geometry = False
+        if not self._restored_geometry:
+            self.resize(width, height)
+        available = screen.availableGeometry() if screen is not None else None
+        # El minimo deja hueco al marco: si no, en pantallas pequeñas la
+        # ventana no cabe aunque se pida el tamaño del area util.
+        self.setMinimumSize(
+            min(980, max(640, available.width() - 24)) if available else 980,
+            min(620, max(480, available.height() - 48)) if available else 620)
+        self._clamp_to_screen()
+        if not self._restored_geometry:
             _center_window(self)
 
         self._build_ui()
@@ -234,10 +254,19 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.theme_button, 0, Qt.AlignmentFlag.AlignVCenter)
         return bar
 
+    def _nav_icon(self, kind: str, color: str):
+        """Icono de pestaña a la resolución real de la pantalla (nítido)."""
+        ratio = 1.0
+        try:
+            ratio = max(1.0, float(self.devicePixelRatioF()))
+        except (AttributeError, TypeError):
+            ratio = 1.0
+        return theme.nav_icon(kind, color, int(round(16 * ratio)))
+
     def _add_page_tab(self, page_index: int) -> int:
         label, kind = self._page_specs[page_index]
         index = self.tabs.addTab(
-            theme.nav_icon(kind, theme.COLORS["TEXT_DIM"]), label)
+            self._nav_icon(kind, theme.COLORS["TEXT_DIM"]), label)
         self.tabs.setTabData(index, page_index)
         self.tabs.setTabToolTip(
             index, f"{label} · Ctrl+{page_index + 1}")
@@ -258,7 +287,7 @@ class MainWindow(QMainWindow):
             _, kind = self._page_specs[page]
             color = (theme.COLORS["ACCENT"] if index == current
                      else theme.COLORS["TEXT_DIM"])
-            self.tabs.setTabIcon(index, theme.nav_icon(kind, color))
+            self.tabs.setTabIcon(index, self._nav_icon(kind, color))
 
     def _on_tab_changed(self, index: int) -> None:
         if index < 0:
@@ -320,9 +349,6 @@ class MainWindow(QMainWindow):
             picker.invalidate()
         if hasattr(self, "versions_page"):
             self.versions_page.refresh_all()
-        settings_page = getattr(self, "settings_page", None)
-        if settings_page is not None:
-            settings_page.refresh_theme_segment()
         if hasattr(self, "tabs"):
             repolish(self.tabs)
             self._refresh_tab_icons()
@@ -1058,30 +1084,85 @@ class MainWindow(QMainWindow):
 
     # --------------------------------------------------------------- window
     @staticmethod
-    def _initial_size() -> tuple[int, int]:
+    def _initial_size(screen=None) -> tuple[int, int]:
         """Tamaño inicial cómodo para la pantalla disponible.
 
         En portátiles 1366x768 la ventana no debe nacer más alta que el
         escritorio (ni quedar tapada por la barra de tareas), y en monitores
-        grandes tampoco estirarse de borde a borde.
+        grandes tampoco estirarse de borde a borde. Nunca supera el área
+        útil de la pantalla.
         """
-        screen = QApplication.primaryScreen()
+        if screen is None:
+            screen = QApplication.primaryScreen()
         if screen is None:
             return 1180, 760
         available = screen.availableGeometry()
-        width = max(1000, min(1280, int(available.width() * 0.88)))
-        height = max(640, min(840, int(available.height() * 0.90)))
+        width = min(max(1000, int(available.width() * 0.88)),
+                    available.width())
+        height = min(max(640, int(available.height() * 0.90)),
+                     available.height())
         return width, height
 
-    def _ensure_on_screen(self) -> None:
-        """Re-centra la ventana si la geometria guardada cae fuera."""
-        if QApplication.screenAt(self.frameGeometry().center()) is None:
-            _center_window(self)
+    def _screen_for_window(self):
+        """Pantalla con más solape con la ventana (o la principal)."""
+        frame = self.frameGeometry()
+        screen = QApplication.screenAt(frame.center())
+        if screen is not None:
+            return screen
+        best = None
+        for candidate in QApplication.screens():
+            overlap = candidate.availableGeometry().intersected(frame)
+            area = overlap.width() * overlap.height()
+            if best is None or area > best[0]:
+                best = (area, candidate)
+        if best is not None and best[0] > 0:
+            return best[1]
+        return self.screen() or QApplication.primaryScreen()
+
+    def _clamp_to_screen(self) -> None:
+        """Encaja la ventana en el área útil: ni más grande ni fuera.
+
+        Se descuenta el marco (bordes y barra de titulo) del area util, que
+        es lo que hacia que la ventana sobresaliera unos pixeles incluso
+        pidiendo exactamente el tamaño de la pantalla.
+        """
+        screen = self._screen_for_window()
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        frame = self.frameGeometry()
+        # Margenes reales del marco respecto al area de cliente. En Windows
+        # el borde izquierdo y el derecho pueden no medir lo mismo, y por eso
+        # "cabia" en teoria pero sobresalia unos pixeles en la practica.
+        left_off = frame.left() - self.x()
+        top_off = frame.top() - self.y()
+        right_off = frame.right() - (self.x() + self.width() - 1)
+        bottom_off = frame.bottom() - (self.y() + self.height() - 1)
+        max_width = available.width() - left_off - right_off
+        max_height = available.height() - top_off - bottom_off
+        width = min(self.width(), max(1, max_width))
+        height = min(self.height(), max(1, max_height))
+        if (width, height) != (self.width(), self.height()):
+            self.resize(width, height)
+        x = max(available.left() + left_off,
+                min(self.x(),
+                    available.right() - right_off - self.width() + 1))
+        y = max(available.top() + top_off,
+                min(self.y(),
+                    available.bottom() - bottom_off - self.height() + 1))
+        if (x, y) != (self.x(), self.y()):
+            self.move(x, y)
 
     def showEvent(self, event) -> None:  # noqa: N802 - API de Qt
         super().showEvent(event)
         if not self._titlebar_done:
             self._titlebar_done = True
+            # Con el marco ya creado se corrige tamaño y posición de una
+            # vez, sin el salto que se veía al abrir en pantallas pequeñas:
+            # primero centrar y despues encajar (nunca al reves).
+            if not getattr(self, "_restored_geometry", False):
+                _center_window(self)
+            self._clamp_to_screen()
             _apply_titlebar_theme(self, theme.current_theme_name() == "dark")
 
     def closeEvent(self, event) -> None:  # noqa: N802 - API de Qt

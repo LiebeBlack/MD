@@ -14,6 +14,7 @@ No necesita dependencias externas: lee la tabla de importaciones PE con
 
 from __future__ import annotations
 
+import ctypes
 import struct
 import sys
 from pathlib import Path
@@ -138,6 +139,19 @@ def main() -> int:
                   None)
     if compat is None or not (compat / COMPAT_SHIM).is_file():
         errors.append(f"falta compat/{COMPAT_SHIM} (shim ICM para LTSC)")
+    # Cada DLL de compat/ debe cargar de verdad: si falta una dependencia,
+    # el arranque fallaria en el equipo destino y no aqui.
+    if compat is not None and hasattr(ctypes, "WinDLL"):
+        for dll in sorted(compat.glob("*.dll")):
+            try:
+                ctypes.WinDLL(str(dll.resolve()))
+            except OSError as error:
+                errors.append(
+                    f"compat/{dll.name} no carga en este equipo: {error}. "
+                    "Copia sus dependencias en packaging/compat/")
+        extras = sorted(item.name for item in compat.glob("*.dll"))
+        if len(extras) > 1:
+            print("[verify] DLLs de compatibilidad: " + ", ".join(extras))
 
     checked = 0
     for name in sorted({item.name for item in index.values()}):
@@ -149,7 +163,8 @@ def main() -> int:
                 continue
             if key.startswith(CRITICAL_PREFIXES):
                 errors.append(f"{name} necesita {dependency} y no va en el "
-                              "paquete")
+                              "paquete; copia esa DLL en packaging/compat/ "
+                              "o anade la al spec")
 
     dll_count = sum(1 for _item in DIST.rglob("*.dll"))
     print(f"[verify] {DIST}")

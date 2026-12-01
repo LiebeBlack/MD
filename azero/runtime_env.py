@@ -1,4 +1,4 @@
-"""DLLs propias del paquete congelado (Windows).
+"""DLLs propias del paquete (Windows).
 
 En un onedir de PyInstaller todo cuelga de ``_internal``: los modulos Qt y
 los redistribuibles de VC++ (MSVCP140, VCRUNTIME140...) viven en
@@ -6,13 +6,19 @@ los redistribuibles de VC++ (MSVCP140, VCRUNTIME140...) viven en
 hace que el cargador de Windows use siempre las copias del paquete y no
 dependa de que el equipo tenga instalado el "Visual C++ Redistributable".
 
-Ademas, si el equipo no tiene el componente de color de Windows
-(``ColorAdapterClient.dll``, ausente en imagenes LTSC recortadas), se
-registra ``compat/`` con el shim del paquete: sin el, ``mscms.dll`` no
-carga y Qt aborta con "no Qt platform plugin could be initialized".
+La carpeta ``compat/`` es el comodin para cualquier DLL que falte en un
+Windows recortado (LTSC, imagenes sin componentes opcionales):
 
-Fuera de un ejecutable congelado no hace nada: en desarrollo las DLLs las
-resuelve el propio entorno virtual.
+* ``ColorAdapterClient.dll``: shim del componente de color. Sin el,
+  ``mscms.dll`` no carga y Qt aborta con "no Qt platform plugin could be
+  initialized". Solo se carga si el sistema no trae el suyo.
+* Cualquier otra ``*.dll`` que se copie a ``packaging/compat/`` viaja al
+  paquete y se precarga al arrancar.
+
+La precarga es imprescindible: Qt carga sus plugins con
+LOAD_WITH_ALTERED_SEARCH_PATH, y en esa cadena Windows no consulta los
+directorios anadidos con ``os.add_dll_directory``, asi que las
+dependencias solo se resuelven si ya estan cargadas en el proceso.
 """
 
 from __future__ import annotations
@@ -23,7 +29,8 @@ import sys
 from pathlib import Path
 
 _handles: list = []
-_COMPAT_NAME = "ColorAdapterClient.dll"
+_loaded: list[str] = []
+ICM_NAME = "ColorAdapterClient.dll"
 
 
 def _frozen_bases() -> list[Path]:
@@ -38,9 +45,9 @@ def _frozen_bases() -> list[Path]:
     return bases
 
 
-def _system_has_compat() -> bool:
+def _system_has_icm() -> bool:
     root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    return (root / "System32" / _COMPAT_NAME).is_file()
+    return (root / "System32" / ICM_NAME).is_file()
 
 
 def candidate_dirs() -> list[Path]:
@@ -55,42 +62,59 @@ def candidate_dirs() -> list[Path]:
 
 
 def compat_dirs() -> list[Path]:
-    """Carpetas con el shim ICM, solo si el SO no lo tiene."""
-    if _system_has_compat():
-        return []
+    """Carpetas ``compat/`` con DLLs que el sistema puede no tener."""
     candidates = [base / "compat" for base in _frozen_bases()]
     if not getattr(sys, "frozen", False):
-        # En desarrollo el shim vive en ``build/icm`` (lo genera
-        # tools/build_icm_shim.py), asi que tambien sirve sin empaquetar.
+        # En desarrollo: el shim que genera el build y las DLL que anada
+        # el usuario a mano.
         root = Path(__file__).resolve().parent.parent
-        candidates.append(root / "build" / "icm")
+        candidates += [root / "build" / "icm", root / "packaging" / "compat"]
     found: list[Path] = []
     for folder in candidates:
-        if folder.is_dir() and (folder / _COMPAT_NAME).is_file() \
-                and folder not in found:
+        if not folder.is_dir():
+            continue
+        if not any(folder.glob("*.dll")):
+            continue
+        if folder not in found:
             found.append(folder)
     return found
 
 
-def load_compat_shim() -> Path | None:
-    """Carga el shim ICM en el proceso y devuelve su carpeta.
+def _load(path: Path) -> bool:
+    try:
+        ctypes.WinDLL(str(path.resolve()))
+    except OSError:
+        return False
+    if path.name not in _loaded:
+        _loaded.append(path.name)
+    return True
 
-    No basta con ``os.add_dll_directory``: Qt carga los plugins con
-    LOAD_WITH_ALTERED_SEARCH_PATH, y en esa cadena
-    (qwindows.dll -> mscms.dll -> ColorAdapterClient.dll) Windows no
-    consulta los directorios anadidos, asi que mscms no encuentra su
-    dependencia y Qt aborta. Con el shim ya cargado, la dependencia se
-    resuelve por nombre desde el propio proceso.
+
+def load_compat_dlls() -> list[str]:
+    """Precarga las DLL de ``compat/``. Devuelve los nombres cargados.
+
+    El shim ICM va primero (``mscms.dll`` lo necesita para cargar) y el
+    resto se reintenta varias veces para respetar el orden de dependencias
+    sin tener que declararlo.
     """
     if not hasattr(ctypes, "WinDLL"):
-        return None
+        return []
+    pending: list[Path] = []
     for folder in compat_dirs():
-        try:
-            ctypes.WinDLL(str((folder / _COMPAT_NAME).resolve()))
-        except OSError:
-            continue
-        return folder
-    return None
+        for dll in sorted(folder.glob("*.dll")):
+            if (dll.name.lower() == ICM_NAME.lower()
+                    and _system_has_icm()):
+                continue
+            if dll not in pending:
+                pending.append(dll)
+    pending.sort(key=lambda item: 0 if item.name.lower() == ICM_NAME.lower()
+                 else 1)
+    remaining = pending
+    for _ in range(3):
+        remaining = [dll for dll in remaining if not _load(dll)]
+        if not remaining:
+            break
+    return list(_loaded)
 
 
 def configure() -> list[Path]:
@@ -101,7 +125,7 @@ def configure() -> list[Path]:
     """
     if not hasattr(os, "add_dll_directory"):
         return []
-    load_compat_shim()  # debe ser antes de que Qt cargue sus plugins
+    load_compat_dlls()  # debe ser antes de que Qt cargue sus plugins
     registered: list[Path] = []
     for folder in candidate_dirs() + compat_dirs():
         try:

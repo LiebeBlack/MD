@@ -371,15 +371,25 @@ class PlayPage(ScrollPage):
         presets = QHBoxLayout()
         presets.setSpacing(6)
         recommended = hardware.recommended_memory_mb()
+        # Sin presets repetidos: si "Recomendado" o "Máx" coinciden con un
+        # valor fijo, se muestra una sola vez (antes salían dos botones
+        # idénticos en equipos con 4 GB recomendados).
+        seen: set[int] = set()
         for label, mb in (("2 GB", 2048), ("4 GB", 4096),
                           ("Recomendado", recommended),
                           ("Máx", ram_max)):
+            value = max(self.ram_slider.minimum(),
+                        min(self.ram_slider.maximum(), mb))
+            if value in seen:
+                continue
+            seen.add(value)
             button = make_button(
-                label, "preset", f"Asignar {mb} MB de RAM al juego")
+                label, "preset", f"Asignar {value} MB de RAM al juego")
             button.setCheckable(True)
             button.clicked.connect(
-                lambda _checked=False, value=mb: self._apply_ram_preset(value))
-            self._ram_presets.append((button, mb))
+                lambda _checked=False, value=value:
+                self._apply_ram_preset(value))
+            self._ram_presets.append((button, value))
             presets.addWidget(button)
         presets.addStretch(1)
         card.body.addLayout(presets)
@@ -1345,53 +1355,12 @@ class SettingsPage(ScrollPage):
         header.add_action(self.header_save)
         self.body.addWidget(header)
 
-        self.body.addWidget(self._appearance_card())
         self.body.addWidget(self._java_card())
         self.body.addWidget(self._performance_card())
         self.body.addWidget(self._mods_card())
         self.body.addWidget(self._data_card())
 
         self.body.addStretch(1)
-
-    # ---------------------------------------------------------- apariencia
-    def _appearance_card(self) -> Card:
-        card = Card()
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        row.addWidget(section_label("Apariencia"))
-        row.addStretch(1)
-        segmented = QFrame()
-        segmented.setObjectName("segmented")
-        segmented_layout = QHBoxLayout(segmented)
-        segmented_layout.setContentsMargins(3, 3, 3, 3)
-        segmented_layout.setSpacing(3)
-        self.theme_group = QButtonGroup(self)
-        self.theme_group.setExclusive(True)
-        self.theme_buttons: dict[str, QPushButton] = {}
-        for name, label in (("light", "☀   Claro"), ("dark", "☾   Oscuro")):
-            button = make_button(
-                label, "segment",
-                f"Usar el tema {theme.THEME_NAMES.get(name, name).lower()}")
-            button.setCheckable(True)
-            button.clicked.connect(
-                lambda _checked=False, value=name:
-                self._on_theme_segment(value))
-            self.theme_group.addButton(button)
-            self.theme_buttons[name] = button
-            segmented_layout.addWidget(button)
-        row.addWidget(segmented, 0, Qt.AlignmentFlag.AlignVCenter)
-        card.body.addLayout(row)
-        self.refresh_theme_segment()
-        return card
-
-    def refresh_theme_segment(self) -> None:
-        current = theme.current_theme_name()
-        for name, button in getattr(self, "theme_buttons", {}).items():
-            button.setChecked(name == current)
-
-    def _on_theme_segment(self, name: str) -> None:
-        self.shell._apply_ui_theme(name)
-        self.refresh_theme_segment()
 
     # ---------------------------------------------------------------- java
     def _java_card(self) -> Card:
@@ -1628,7 +1597,6 @@ class SettingsPage(ScrollPage):
     def showEvent(self, event) -> None:  # noqa: N802 - API de Qt
         super().showEvent(event)
         self._refresh_mods()
-        self.refresh_theme_segment()
 
     def _add_mod(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
@@ -1767,7 +1735,8 @@ class SettingsPage(ScrollPage):
             "Jugar. Se admiten versiones desde Minecraft 1.7.")
         card.body.addWidget(self.show_all)
 
-        self.offline_mode = QCheckBox("Modo sin conexión")
+        self.offline_mode = QCheckBox(
+            "Modo sin conexión (no verificar archivos)")
         self.offline_mode.setChecked(settings.offline_mode)
         self.offline_mode.setToolTip(
             "Juega solo con los archivos ya descargados: no consulta el "
